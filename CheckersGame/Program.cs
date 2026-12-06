@@ -10,12 +10,10 @@ namespace CheckersGame
 {
     public class Program
     {
-        
-        
-            // Геометрия доски
-            const int CELL = 100;
-            const int PAD = 50;
-            const int BOT_PLAYER = 2; // бот играет за красных
+        // Геометрия доски
+        const int CELL = 100;
+        const int PAD = 50;
+        const int BOT_PLAYER = 2; // бот играет за красных
 
         public static void Main()
         {
@@ -80,7 +78,7 @@ namespace CheckersGame
                 // Ход бота
                 if (currentTurn == BOT_PLAYER && gameOver == -1)
                 {
-                   
+                    System.Threading.Thread.Sleep(1500);
 
                     var botMove = Bot.GetMove(board, BOT_PLAYER);
                     if (botMove != null)
@@ -93,7 +91,6 @@ namespace CheckersGame
 
                         //задержка
                         System.Threading.Thread.Sleep(1500);
-
                     }
                     else
                     {
@@ -163,9 +160,11 @@ namespace CheckersGame
                     }
 
                 // HUD
-                var nameText = new Text("Player: Black", font, 22);
+                
+                string turnInfo = currentTurn == 1 ? "Ход: Чёрные (вы)" : "Ход: Красные (бот)";
+                var nameText = new Text(turnInfo, font, 22);
                 nameText.Position = new Vector2f(10, 10);
-                nameText.FillColor = Color.White;
+                nameText.FillColor = currentTurn == 1 ? Color.White : new Color(255, 180, 180);
                 window.Draw(nameText);
 
                 var timeText = new Text(FormatTime(timer.Elapsed), font, 22);
@@ -200,4 +199,4 @@ namespace CheckersGame
         private static string FormatTime(TimeSpan t) =>
             $"{(int)t.TotalMinutes:00}:{t.Seconds:00}";
     }
- }
+}
