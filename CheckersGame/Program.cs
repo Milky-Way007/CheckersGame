@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 
+
 namespace CheckersGame
 {
     public class Program
@@ -79,12 +80,20 @@ namespace CheckersGame
                 // Ход бота
                 if (currentTurn == BOT_PLAYER && gameOver == -1)
                 {
+                   
+
                     var botMove = Bot.GetMove(board, BOT_PLAYER);
                     if (botMove != null)
                     {
+                        System.Threading.Thread.Sleep(1500);
+
                         board.ApplyMove(botMove);
                         currentTurn = 1;
                         gameOver = board.CheckGameOver(currentTurn);
+
+                        //задержка
+                        System.Threading.Thread.Sleep(1500);
+
                     }
                     else
                     {
