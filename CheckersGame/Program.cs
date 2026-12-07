@@ -5,16 +5,15 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 
+
 namespace CheckersGame
 {
     public class Program
     {
-        
-        
-            // Геометрия доски
-            const int CELL = 100;
-            const int PAD = 50;
-            const int BOT_PLAYER = 2; // бот играет за красных
+        // Геометрия доски
+        const int CELL = 100;
+        const int PAD = 50;
+        const int BOT_PLAYER = 2; // бот играет за красных
 
         public static void Main()
         {
@@ -23,6 +22,14 @@ namespace CheckersGame
 
             var window = new RenderWindow(new VideoMode(900, 900), "English Checkers");
             window.Closed += (s, e) => window.Close();
+
+            //  Issue #2: фиксированный View, чтобы шашки оставались круглыми при изменении размера окна
+            window.SetView(new View(new FloatRect(0, 0, 900, 900)));
+            window.Resized += (s, e) =>
+            {
+                var view = new View(new FloatRect(0, 0, 900, 900));
+                window.SetView(view);
+            };
 
             Font font = new Font("assets/Roboto-Regular.ttf");
 
@@ -79,12 +86,19 @@ namespace CheckersGame
                 // Ход бота
                 if (currentTurn == BOT_PLAYER && gameOver == -1)
                 {
+                    System.Threading.Thread.Sleep(1500);
+
                     var botMove = Bot.GetMove(board, BOT_PLAYER);
                     if (botMove != null)
                     {
+                        System.Threading.Thread.Sleep(1500);
+
                         board.ApplyMove(botMove);
                         currentTurn = 1;
                         gameOver = board.CheckGameOver(currentTurn);
+
+                        //задержка
+                        System.Threading.Thread.Sleep(1500);
                     }
                     else
                     {
@@ -137,8 +151,11 @@ namespace CheckersGame
                         int v = board.Cells[y, x];
                         if (v == Board.EMPTY) continue;
 
-                        var piece = new CircleShape(40);
-                        piece.Position = new Vector2f(PAD + x * CELL + 10, PAD + y * CELL + 10);
+                        // Issue #2: радиус зависит от размера клетки
+                        float pieceRadius = CELL * 0.4f;
+                        var piece = new CircleShape(pieceRadius);
+                        piece.Position = new Vector2f(PAD + x * CELL + (CELL - pieceRadius * 2) / 2,
+                                                      PAD + y * CELL + (CELL - pieceRadius * 2) / 2);
                         piece.FillColor = Board.ColorOf(v) == 1 ? Color.Black : new Color(200, 0, 0);
                         piece.OutlineColor = Color.White;
                         piece.OutlineThickness = 2;
@@ -154,9 +171,11 @@ namespace CheckersGame
                     }
 
                 // HUD
-                var nameText = new Text("Player: Black", font, 22);
+                //Issue #3: динамический текст о ходе
+                string turnInfo = currentTurn == 1 ? "Ход: Чёрные (вы)" : "Ход: Красные (бот)";
+                var nameText = new Text(turnInfo, font, 22);
                 nameText.Position = new Vector2f(10, 10);
-                nameText.FillColor = Color.White;
+                nameText.FillColor = currentTurn == 1 ? Color.White : new Color(255, 180, 180);
                 window.Draw(nameText);
 
                 var timeText = new Text(FormatTime(timer.Elapsed), font, 22);
@@ -191,4 +210,4 @@ namespace CheckersGame
         private static string FormatTime(TimeSpan t) =>
             $"{(int)t.TotalMinutes:00}:{t.Seconds:00}";
     }
- }
+}
