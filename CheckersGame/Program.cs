@@ -23,6 +23,14 @@ namespace CheckersGame
             var window = new RenderWindow(new VideoMode(900, 900), "English Checkers");
             window.Closed += (s, e) => window.Close();
 
+            //  Issue #2: фиксированный View, чтобы шашки оставались круглыми при изменении размера окна
+            window.SetView(new View(new FloatRect(0, 0, 900, 900)));
+            window.Resized += (s, e) =>
+            {
+                var view = new View(new FloatRect(0, 0, 900, 900));
+                window.SetView(view);
+            };
+
             Font font = new Font("assets/Roboto-Regular.ttf");
 
             int currentTurn = 1;          // первыми ходят ЧЁРНЫЕ (игрок)
@@ -143,8 +151,11 @@ namespace CheckersGame
                         int v = board.Cells[y, x];
                         if (v == Board.EMPTY) continue;
 
-                        var piece = new CircleShape(40);
-                        piece.Position = new Vector2f(PAD + x * CELL + 10, PAD + y * CELL + 10);
+                        // Issue #2: радиус зависит от размера клетки
+                        float pieceRadius = CELL * 0.4f;
+                        var piece = new CircleShape(pieceRadius);
+                        piece.Position = new Vector2f(PAD + x * CELL + (CELL - pieceRadius * 2) / 2,
+                                                      PAD + y * CELL + (CELL - pieceRadius * 2) / 2);
                         piece.FillColor = Board.ColorOf(v) == 1 ? Color.Black : new Color(200, 0, 0);
                         piece.OutlineColor = Color.White;
                         piece.OutlineThickness = 2;
@@ -160,7 +171,7 @@ namespace CheckersGame
                     }
 
                 // HUD
-                
+                //Issue #3: динамический текст о ходе
                 string turnInfo = currentTurn == 1 ? "Ход: Чёрные (вы)" : "Ход: Красные (бот)";
                 var nameText = new Text(turnInfo, font, 22);
                 nameText.Position = new Vector2f(10, 10);
