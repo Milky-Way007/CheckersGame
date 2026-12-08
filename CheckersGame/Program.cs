@@ -7,10 +7,11 @@ using System.Diagnostics;
 
 namespace CheckersGame
 {
-    // Перечисление состояний игры
+    // Перечисление состояний игры (State Machine)
     public enum GameState
     {
         Menu,       // Главное меню
+        Setup,      // Настройка: ввод имён игроков
         Playing,    // Активная игра
         Paused,     // Пауза
         GameOver    // Конец игры
@@ -19,15 +20,15 @@ namespace CheckersGame
     // Класс для кнопки меню
     public class MenuButton
     {
-        public RectangleShape Shape;  // Визуальная часть кнопки
-        public Text Label;            // Текст на кнопке
-        public string Action;         // Действие при клике ("play_bot", "play_pvp", "exit")
+        public RectangleShape Shape;
+        public Text Label;
+        public string Action;
 
         public MenuButton(float x, float y, float width, float height, string text, string action, Font font)
         {
             Shape = new RectangleShape(new Vector2f(width, height));
             Shape.Position = new Vector2f(x, y);
-            Shape.FillColor = new Color(60, 60, 60);  // Серый цвет кнопки
+            Shape.FillColor = new Color(60, 60, 60);
             Shape.OutlineColor = new Color(200, 200, 200);
             Shape.OutlineThickness = 2;
 
@@ -38,7 +39,6 @@ namespace CheckersGame
             Action = action;
         }
 
-        // Проверка, попал ли курсор в кнопку
         public bool IsHovered(Vector2f mousePos)
         {
             return mousePos.X >= Shape.Position.X &&
@@ -47,7 +47,6 @@ namespace CheckersGame
                    mousePos.Y <= Shape.Position.Y + Shape.Size.Y;
         }
 
-        // Отрисовка кнопки
         public void Draw(RenderWindow window)
         {
             window.Draw(Shape);
@@ -61,8 +60,14 @@ namespace CheckersGame
         const int PAD = 50;
         const int BOT_PLAYER = 2;
 
-        // Список кнопок меню
         static List<MenuButton> menuButtons = new List<MenuButton>();
+
+        // Имена игроков и режим игры
+        static string player1Name = "Игрок 1";
+        static string player2Name = "Игрок 2";
+        static string currentInput = "";
+        static int inputMode = 0;  // 0 = нет ввода, 1 = имя игрока 1, 2 = имя игрока 2
+        static bool isPvP = false; // true = игра вдвоём, false = против бота
 
         public static void Main()
         {
@@ -88,7 +93,7 @@ namespace CheckersGame
             var timer = new Stopwatch();
             timer.Start();
 
-            GameState gameState = GameState.Menu;  // Начинаем с меню!
+            GameState gameState = GameState.Menu;
 
             // Создаём кнопки меню
             menuButtons.Clear();
@@ -106,14 +111,14 @@ namespace CheckersGame
 
                 if (gameState == GameState.Menu)
                 {
-                    // Проверяем клик по кнопкам меню
                     foreach (var button in menuButtons)
                     {
                         if (button.IsHovered(mousePos))
                         {
                             if (button.Action == "play_bot")
                             {
-                                // Сброс игры и переход в режим игры
+                                isPvP = false;
+                                player2Name = "Бот";
                                 board.SetupBoard();
                                 currentTurn = 1;
                                 gameOver = -1;
@@ -122,12 +127,10 @@ namespace CheckersGame
                             }
                             else if (button.Action == "play_pvp")
                             {
-                                // Пока заглушка - потом добавим ввод имён
-                                board.SetupBoard();
-                                currentTurn = 1;
-                                gameOver = -1;
-                                timer.Restart();
-                                gameState = GameState.Playing;
+                                isPvP = true;
+                                inputMode = 1;
+                                currentInput = "";
+                                gameState = GameState.Setup;
                             }
                             else if (button.Action == "exit")
                             {
@@ -137,10 +140,26 @@ namespace CheckersGame
                         }
                     }
                 }
+                else if (gameState == GameState.Setup)
+                {
+                    // Кнопка "Начать игру" на экране настройки
+                    if (mousePos.X >= 300 && mousePos.X <= 600 &&
+                        mousePos.Y >= 500 && mousePos.Y <= 560)
+                    {
+                        board.SetupBoard();
+                        currentTurn = 1;
+                        gameOver = -1;
+                        timer.Restart();
+                        gameState = GameState.Playing;
+                    }
+                }
                 else if (gameState == GameState.Playing)
                 {
-                    // Логика ходов в игре (только для игрока 1)
-                    if (gameOver != -1 || currentTurn != 1) return;
+                    // Логика ходов в игре
+                    if (gameOver != -1) return;
+
+                    // В PvP оба игрока ходят мышью, против бота — только игрок 1
+                    if (!isPvP && currentTurn != 1) return;
 
                     if (mp.X < PAD || mp.X >= PAD + 8 * CELL ||
                         mp.Y < PAD || mp.Y >= PAD + 8 * CELL) return;
@@ -156,7 +175,7 @@ namespace CheckersGame
                             board.ApplyMove(move);
                             selectedX = selectedY = -1;
                             validMoves.Clear();
-                            currentTurn = 2;
+                            currentTurn = 3 - currentTurn; // Переключение хода (1->2, 2->1)
                             gameOver = board.CheckGameOver(currentTurn);
                             return;
                         }
@@ -175,7 +194,6 @@ namespace CheckersGame
                 }
                 else if (gameState == GameState.Paused)
                 {
-                    // Клик по кнопке "Продолжить" на паузе
                     if (mousePos.X >= 300 && mousePos.X <= 600 &&
                         mousePos.Y >= 450 && mousePos.Y <= 510)
                     {
@@ -184,7 +202,6 @@ namespace CheckersGame
                 }
                 else if (gameState == GameState.GameOver)
                 {
-                    // Клик по кнопке "В меню" после конца игры
                     if (mousePos.X >= 300 && mousePos.X <= 600 &&
                         mousePos.Y >= 500 && mousePos.Y <= 560)
                     {
@@ -193,10 +210,47 @@ namespace CheckersGame
                 }
             };
 
-            // Обработка клавиш (Esc для паузы)
+            // Обработка клавиш
             window.KeyPressed += (s, e) =>
             {
-                if (e.Code == Keyboard.Key.Escape)
+                // Ввод имён на экране настройки
+                if (gameState == GameState.Setup && inputMode > 0)
+                {
+                    if (e.Code == Keyboard.Key.Return)
+                    {
+                        if (inputMode == 1)
+                        {
+                            player1Name = currentInput.Length > 0 ? currentInput : "Игрок 1";
+                            inputMode = 2;
+                            currentInput = "";
+                        }
+                        else if (inputMode == 2)
+                        {
+                            player2Name = currentInput.Length > 0 ? currentInput : "Игрок 2";
+                            inputMode = 0;
+                        }
+                    }
+                    else if (e.Code == Keyboard.Key.BackSpace)
+                    {
+                        if (currentInput.Length > 0)
+                            currentInput = currentInput.Substring(0, currentInput.Length - 1);
+                    }
+                    else if (e.Code == Keyboard.Key.Escape)
+                    {
+                        inputMode = 0;
+                        gameState = GameState.Menu;
+                    }
+                    else
+                    {
+                        char c = (char)e.Code;
+                        if (char.IsLetterOrDigit(c) || c == ' ' || c == '_')
+                        {
+                            if (currentInput.Length < 20)
+                                currentInput += c;
+                        }
+                    }
+                }
+                else if (e.Code == Keyboard.Key.Escape)
                 {
                     if (gameState == GameState.Playing)
                         gameState = GameState.Paused;
@@ -214,6 +268,10 @@ namespace CheckersGame
                 {
                     case GameState.Menu:
                         DrawMenu(window, font);
+                        break;
+
+                    case GameState.Setup:
+                        DrawSetupScreen(window, font);
                         break;
 
                     case GameState.Playing:
@@ -235,7 +293,8 @@ namespace CheckersGame
         // логика игры
         private static void UpdateGame(Board board, ref int currentTurn, ref int gameOver, ref GameState gameState)
         {
-            if (currentTurn == BOT_PLAYER && gameOver == -1)
+            // Ход бота (только если не PvP)
+            if (!isPvP && currentTurn == BOT_PLAYER && gameOver == -1)
             {
                 var botMove = Bot.GetMove(board, BOT_PLAYER);
                 if (botMove != null)
@@ -260,25 +319,89 @@ namespace CheckersGame
         // отрисовка меню
         private static void DrawMenu(RenderWindow window, Font font)
         {
-            window.Clear(new Color(30, 30, 30));  // Тёмный фон
+            window.Clear(new Color(30, 30, 30));
 
-            // Заголовок
             var title = new Text("CHECKERS GAME", font, 56);
             title.Position = new Vector2f(250, 150);
-            title.FillColor = new Color(255, 200, 50);  // Золотой цвет
+            title.FillColor = new Color(255, 200, 50);
             window.Draw(title);
 
-            // Подзаголовок
             var subtitle = new Text("Выбери режим игры", font, 28);
             subtitle.Position = new Vector2f(320, 230);
             subtitle.FillColor = new Color(200, 200, 200);
             window.Draw(subtitle);
 
-            // Рисуем кнопки
             foreach (var button in menuButtons)
             {
                 button.Draw(window);
             }
+
+            window.Display();
+        }
+
+        // ввод имен
+        private static void DrawSetupScreen(RenderWindow window, Font font)
+        {
+            window.Clear(new Color(30, 30, 30));
+
+            var title = new Text("Введите имена игроков", font, 48);
+            title.Position = new Vector2f(220, 150);
+            title.FillColor = Color.White;
+            window.Draw(title);
+
+            // Поле ввода имени игрока 1
+            var p1Label = new Text("Игрок 1 (Чёрные):", font, 28);
+            p1Label.Position = new Vector2f(250, 250);
+            p1Label.FillColor = Color.White;
+            window.Draw(p1Label);
+
+            var p1Input = new RectangleShape(new Vector2f(400, 50));
+            p1Input.Position = new Vector2f(250, 290);
+            p1Input.FillColor = new Color(50, 50, 50);
+            p1Input.OutlineColor = inputMode == 1 ? Color.Yellow : new Color(100, 100, 100);
+            p1Input.OutlineThickness = 2;
+            window.Draw(p1Input);
+
+            var p1Text = new Text(inputMode == 1 ? currentInput : player1Name, font, 24);
+            p1Text.Position = new Vector2f(260, 300);
+            p1Text.FillColor = Color.White;
+            window.Draw(p1Text);
+
+            // Поле ввода имени игрока 2
+            var p2Label = new Text("Игрок 2 (Красные):", font, 28);
+            p2Label.Position = new Vector2f(250, 370);
+            p2Label.FillColor = Color.White;
+            window.Draw(p2Label);
+
+            var p2Input = new RectangleShape(new Vector2f(400, 50));
+            p2Input.Position = new Vector2f(250, 410);
+            p2Input.FillColor = new Color(50, 50, 50);
+            p2Input.OutlineColor = inputMode == 2 ? Color.Yellow : new Color(100, 100, 100);
+            p2Input.OutlineThickness = 2;
+            window.Draw(p2Input);
+
+            var p2Text = new Text(inputMode == 2 ? currentInput : player2Name, font, 24);
+            p2Text.Position = new Vector2f(260, 420);
+            p2Text.FillColor = Color.White;
+            window.Draw(p2Text);
+
+            // Кнопка "Начать игру"
+            var startBtn = new RectangleShape(new Vector2f(300, 60));
+            startBtn.Position = new Vector2f(300, 500);
+            startBtn.FillColor = new Color(60, 60, 60);
+            startBtn.OutlineColor = new Color(200, 200, 200);
+            startBtn.OutlineThickness = 2;
+            window.Draw(startBtn);
+
+            var startText = new Text("Начать игру", font, 28);
+            startText.Position = new Vector2f(340, 515);
+            startText.FillColor = Color.White;
+            window.Draw(startText);
+
+            var hint = new Text("Enter - подтвердить, Esc - отмена", font, 20);
+            hint.Position = new Vector2f(280, 600);
+            hint.FillColor = new Color(180, 180, 180);
+            window.Draw(hint);
 
             window.Display();
         }
@@ -346,7 +469,8 @@ namespace CheckersGame
                     }
                 }
 
-            string turnInfo = currentTurn == 1 ? "Ход: Чёрные" : "Ход: Красные";
+            // HUD с именами игроков
+            string turnInfo = currentTurn == 1 ? $"Ход: {player1Name} (Чёрные)" : $"Ход: {player2Name} (Красные)";
             var nameText = new Text(turnInfo, font, 22);
             nameText.Position = new Vector2f(10, 10);
             nameText.FillColor = currentTurn == 1 ? Color.White : new Color(255, 180, 180);
@@ -377,7 +501,6 @@ namespace CheckersGame
             pauseText.FillColor = Color.White;
             window.Draw(pauseText);
 
-            // Кнопка "Продолжить"
             var continueBtn = new RectangleShape(new Vector2f(300, 60));
             continueBtn.Position = new Vector2f(300, 450);
             continueBtn.FillColor = new Color(60, 60, 60);
@@ -405,13 +528,12 @@ namespace CheckersGame
             overlay.FillColor = new Color(0, 0, 0, 200);
             window.Draw(overlay);
 
-            string winner = gameOver == 1 ? "ЧЁРНЫЕ ПОБЕДИЛИ!" : "КРАСНЫЕ ПОБЕДИЛИ!";
+            string winner = gameOver == 1 ? $"{player1Name} ПОБЕДИЛ!" : $"{player2Name} ПОБЕДИЛ!";
             var goText = new Text(winner, font, 56);
             goText.Position = new Vector2f(220, 350);
             goText.FillColor = new Color(255, 200, 50);
             window.Draw(goText);
 
-            // Кнопка "В меню"
             var menuBtn = new RectangleShape(new Vector2f(300, 60));
             menuBtn.Position = new Vector2f(300, 500);
             menuBtn.FillColor = new Color(60, 60, 60);
