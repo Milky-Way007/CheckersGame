@@ -9,11 +9,12 @@ namespace CheckersGame
 {
     public enum GameState
     {
-        Menu, 
+        Menu,
         Setup,
         Playing,
-        Paused, 
-        GameOver
+        Paused,
+        GameOver,
+        Rating          
     }
 
     public class MenuButton
@@ -71,6 +72,9 @@ namespace CheckersGame
         static bool botThinking = false;
         static Stopwatch botDelay = new Stopwatch();
 
+        //объект рейтинга (загружается из файла rating.txt)
+        static Rating rating = new Rating();
+
         public static void Main()
         {
             var board = new Board();
@@ -78,7 +82,7 @@ namespace CheckersGame
 
             var window = new RenderWindow(new VideoMode(900, 900), "English Checkers");
             window.Closed += (s, e) => window.Close();
-            window.SetFramerateLimit(60);  // ограничиваем FPS, чтобы не грузить CPU
+            window.SetFramerateLimit(60);
 
             window.SetView(new View(new FloatRect(0, 0, 900, 900)));
             window.Resized += (s, e) =>
@@ -89,6 +93,9 @@ namespace CheckersGame
 
             Font font = new Font("assets/Roboto-Regular.ttf");
 
+            // загружаем статистику побед при старте
+            rating.Load();
+
             int currentTurn = 1;
             int selectedX = -1, selectedY = -1;
             var validMoves = new List<Move>();
@@ -98,10 +105,12 @@ namespace CheckersGame
 
             GameState gameState = GameState.Menu;
 
+            // 4 кнопки, добавлена "Рейтинг", сдвинуты по Y
             menuButtons.Clear();
-            menuButtons.Add(new MenuButton(300, 300, 300, 60, "Играть против бота", "play_bot", font));
-            menuButtons.Add(new MenuButton(300, 400, 300, 60, "Играть вдвоём", "play_pvp", font));
-            menuButtons.Add(new MenuButton(300, 500, 300, 60, "Выход", "exit", font));
+            menuButtons.Add(new MenuButton(300, 280, 300, 60, "Играть против бота", "play_bot", font));
+            menuButtons.Add(new MenuButton(300, 360, 300, 60, "Играть вдвоём", "play_pvp", font));
+            menuButtons.Add(new MenuButton(300, 440, 300, 60, "Рейтинг", "rating", font));
+            menuButtons.Add(new MenuButton(300, 520, 300, 60, "Выход", "exit", font));
 
             // Обработка кликов мыши
             window.MouseButtonPressed += (s, e) =>
@@ -135,6 +144,11 @@ namespace CheckersGame
                                 currentInput = "";
                                 gameState = GameState.Setup;
                             }
+                            //переход на экран рейтинга
+                            else if (button.Action == "rating")
+                            {
+                                gameState = GameState.Rating;
+                            }
                             else if (button.Action == "exit")
                             {
                                 window.Close();
@@ -167,7 +181,6 @@ namespace CheckersGame
                     int gx = (mp.X - PAD) / CELL;
                     int gy = (mp.Y - PAD) / CELL;
 
-                    // Получаем ВСЕ ходы игрока с учётом обязательного взятия
                     var allMoves = board.GetAllValidMoves(currentTurn);
                     bool mustCapture = allMoves.Exists(m => m.IsCapture);
 
@@ -178,7 +191,6 @@ namespace CheckersGame
                         {
                             board.ApplyMove(move);
 
-                            //Серийное взятие: если можно рубить дальше — не передаём ход
                             var nextMoves = board.GetValidMoves(move.ToX, move.ToY, currentTurn);
                             bool canContinueCapture = move.IsCapture && nextMoves.Exists(m => m.IsCapture);
 
@@ -199,12 +211,10 @@ namespace CheckersGame
                         }
                     }
 
-                    // Выбор шашки
                     if (Board.ColorOf(board.Cells[gy, gx]) == currentTurn)
                     {
                         if (mustCapture)
                         {
-                            //Обязательное взятие: выбрать можно только рубящую шашку
                             var captureMoves = allMoves.FindAll(m => m.IsCapture && m.FromX == gx && m.FromY == gy);
                             if (captureMoves.Count > 0)
                             {
@@ -241,6 +251,15 @@ namespace CheckersGame
                 {
                     if (mousePos.X >= 300 && mousePos.X <= 600 &&
                         mousePos.Y >= 500 && mousePos.Y <= 560)
+                    {
+                        gameState = GameState.Menu;
+                    }
+                }
+                //клик "Назад" на экране рейтинга
+                else if (gameState == GameState.Rating)
+                {
+                    if (mousePos.X >= 300 && mousePos.X <= 600 &&
+                        mousePos.Y >= 700 && mousePos.Y <= 760)
                     {
                         gameState = GameState.Menu;
                     }
@@ -322,11 +341,16 @@ namespace CheckersGame
                     case GameState.GameOver:
                         DrawGameOver(window, font, gameOver);
                         break;
+
+                    //отрисовка экрана рейтинга
+                    case GameState.Rating:
+                        DrawRatingScreen(window, font);
+                        break;
                 }
             }
         }
 
-        //ЛОГИКА ИГРЫ — бот ходит БЕЗ блокировки окна
+        // ЛОГИКА ИГРЫ — бот ходит БЕЗ блокировки окна
         private static void UpdateGame(Board board, ref int currentTurn, ref int gameOver, ref GameState gameState)
         {
             if (!isPvP && currentTurn == BOT_PLAYER && gameOver == -1)
@@ -347,7 +371,6 @@ namespace CheckersGame
                 }
                 else
                 {
-                    // Ждём 1.5 секунды, НЕ блокируя цикл
                     if (botDelay.ElapsedMilliseconds >= 1500)
                     {
                         botThinking = false;
@@ -359,6 +382,13 @@ namespace CheckersGame
 
             if (gameOver != -1)
             {
+                //записываем результат в рейтинг (только один раз при переходе в GameOver)
+                if (gameState == GameState.Playing)
+                {
+                    string winner = gameOver == 1 ? player1Name : player2Name;
+                    string loser = gameOver == 1 ? player2Name : player1Name;
+                    rating.RecordGame(winner, loser);
+                }
                 gameState = GameState.GameOver;
             }
         }
@@ -367,14 +397,68 @@ namespace CheckersGame
         {
             window.Clear(new Color(30, 30, 30));
             var title = new Text("CHECKERS GAME", font, 56);
-            title.Position = new Vector2f(250, 150);
+            title.Position = new Vector2f(250, 120);
             title.FillColor = new Color(255, 200, 50);
             window.Draw(title);
             var subtitle = new Text("Выбери режим игры", font, 28);
-            subtitle.Position = new Vector2f(320, 230);
+            subtitle.Position = new Vector2f(320, 200);
             subtitle.FillColor = new Color(200, 200, 200);
             window.Draw(subtitle);
             foreach (var button in menuButtons) button.Draw(window);
+            window.Display();
+        }
+
+        //экран таблицы лидеров
+        private static void DrawRatingScreen(RenderWindow window, Font font)
+        {
+            window.Clear(new Color(30, 30, 30));
+
+            var title = new Text("ТАБЛИЦА ЛИДЕРОВ", font, 52);
+            title.Position = new Vector2f(230, 120);
+            title.FillColor = new Color(255, 200, 50);
+            window.Draw(title);
+
+            var top = rating.GetTop(10);
+
+            if (top.Count == 0)
+            {
+                var empty = new Text("Пока нет сыгранных партий", font, 28);
+                empty.Position = new Vector2f(280, 300);
+                empty.FillColor = new Color(180, 180, 180);
+                window.Draw(empty);
+            }
+            else
+            {
+                var header = new Text("Игрок              Победы   Поражения", font, 26);
+                header.Position = new Vector2f(220, 220);
+                header.FillColor = Color.White;
+                window.Draw(header);
+
+                float y = 270;
+                int rank = 1;
+                foreach (var (name, wins, losses) in top)
+                {
+                    var row = new Text($"{rank}. {name,-18} {wins,-8} {losses}", font, 24);
+                    row.Position = new Vector2f(220, y);
+                    row.FillColor = rank == 1 ? new Color(255, 215, 0) : Color.White;
+                    window.Draw(row);
+                    y += 40;
+                    rank++;
+                }
+            }
+
+            var backBtn = new RectangleShape(new Vector2f(300, 60));
+            backBtn.Position = new Vector2f(300, 700);
+            backBtn.FillColor = new Color(60, 60, 60);
+            backBtn.OutlineColor = new Color(200, 200, 200);
+            backBtn.OutlineThickness = 2;
+            window.Draw(backBtn);
+
+            var backText = new Text("Назад в меню", font, 28);
+            backText.Position = new Vector2f(340, 715);
+            backText.FillColor = Color.White;
+            window.Draw(backText);
+
             window.Display();
         }
 
