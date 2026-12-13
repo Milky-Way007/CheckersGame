@@ -4,6 +4,7 @@ using SFML.System;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;   
 
 namespace CheckersGame
 {
@@ -14,7 +15,7 @@ namespace CheckersGame
         Playing,
         Paused,
         GameOver,
-        Rating          
+        Rating
     }
 
     public class MenuButton
@@ -61,18 +62,15 @@ namespace CheckersGame
 
         static List<MenuButton> menuButtons = new List<MenuButton>();
 
-        // Имена игроков и режим игры
         static string player1Name = "Игрок 1";
         static string player2Name = "Игрок 2";
         static string currentInput = "";
         static int inputMode = 0;
         static bool isPvP = false;
 
-        // Для хода бота БЕЗ зависания окна
         static bool botThinking = false;
         static Stopwatch botDelay = new Stopwatch();
 
-        //объект рейтинга (загружается из файла rating.txt)
         static Rating rating = new Rating();
 
         public static void Main()
@@ -92,8 +90,6 @@ namespace CheckersGame
             };
 
             Font font = new Font("assets/Roboto-Regular.ttf");
-
-            // загружаем статистику побед при старте
             rating.Load();
 
             int currentTurn = 1;
@@ -105,14 +101,12 @@ namespace CheckersGame
 
             GameState gameState = GameState.Menu;
 
-            // 4 кнопки, добавлена "Рейтинг", сдвинуты по Y
             menuButtons.Clear();
             menuButtons.Add(new MenuButton(300, 280, 300, 60, "Играть против бота", "play_bot", font));
             menuButtons.Add(new MenuButton(300, 360, 300, 60, "Играть вдвоём", "play_pvp", font));
             menuButtons.Add(new MenuButton(300, 440, 300, 60, "Рейтинг", "rating", font));
             menuButtons.Add(new MenuButton(300, 520, 300, 60, "Выход", "exit", font));
 
-            // Обработка кликов мыши
             window.MouseButtonPressed += (s, e) =>
             {
                 if (e.Button != Mouse.Button.Left) return;
@@ -144,7 +138,6 @@ namespace CheckersGame
                                 currentInput = "";
                                 gameState = GameState.Setup;
                             }
-                            //переход на экран рейтинга
                             else if (button.Action == "rating")
                             {
                                 gameState = GameState.Rating;
@@ -255,7 +248,6 @@ namespace CheckersGame
                         gameState = GameState.Menu;
                     }
                 }
-                //клик "Назад" на экране рейтинга
                 else if (gameState == GameState.Rating)
                 {
                     if (mousePos.X >= 300 && mousePos.X <= 600 &&
@@ -266,7 +258,6 @@ namespace CheckersGame
                 }
             };
 
-            // Обработка клавиш
             window.KeyPressed += (s, e) =>
             {
                 if (gameState == GameState.Setup && inputMode > 0)
@@ -314,7 +305,6 @@ namespace CheckersGame
                 }
             };
 
-            // Главный цикл
             while (window.IsOpen)
             {
                 window.DispatchEvents();
@@ -342,7 +332,6 @@ namespace CheckersGame
                         DrawGameOver(window, font, gameOver);
                         break;
 
-                    //отрисовка экрана рейтинга
                     case GameState.Rating:
                         DrawRatingScreen(window, font);
                         break;
@@ -350,7 +339,6 @@ namespace CheckersGame
             }
         }
 
-        // ЛОГИКА ИГРЫ — бот ходит БЕЗ блокировки окна
         private static void UpdateGame(Board board, ref int currentTurn, ref int gameOver, ref GameState gameState)
         {
             if (!isPvP && currentTurn == BOT_PLAYER && gameOver == -1)
@@ -382,7 +370,6 @@ namespace CheckersGame
 
             if (gameOver != -1)
             {
-                //записываем результат в рейтинг (только один раз при переходе в GameOver)
                 if (gameState == GameState.Playing)
                 {
                     string winner = gameOver == 1 ? player1Name : player2Name;
@@ -408,7 +395,6 @@ namespace CheckersGame
             window.Display();
         }
 
-        //экран таблицы лидеров
         private static void DrawRatingScreen(RenderWindow window, Font font)
         {
             window.Clear(new Color(30, 30, 30));
@@ -518,6 +504,7 @@ namespace CheckersGame
             window.Display();
         }
 
+        // обновленный метод отрисовки игры (графика)
         private static void DrawGame(RenderWindow window, Board board, Font font,
                                       int selectedX, int selectedY, List<Move> validMoves,
                                       int currentTurn, Stopwatch timer, int gameOver)
@@ -536,6 +523,49 @@ namespace CheckersGame
                     window.Draw(sq);
                 }
 
+            // Золотая рамка поля
+            var border = new RectangleShape(new Vector2f(8 * CELL, 8 * CELL));
+            border.Position = new Vector2f(PAD, PAD);
+            border.FillColor = Color.Transparent;
+            border.OutlineColor = new Color(212, 175, 55);
+            border.OutlineThickness = 3;
+            window.Draw(border);
+
+            // Координаты a-h (снизу) и 1-8 (слева)
+            for (int x = 0; x < 8; x++)
+            {
+                var letter = new Text(((char)('a' + x)).ToString(), font, 20);
+                letter.Position = new Vector2f(PAD + x * CELL + CELL / 2 - letter.GetLocalBounds().Width / 2, PAD + 8 * CELL + 14);
+                letter.FillColor = new Color(240, 217, 181);
+                window.Draw(letter);
+            }
+            for (int y = 0; y < 8; y++)
+            {
+                var num = new Text((8 - y).ToString(), font, 20);
+                num.Position = new Vector2f(PAD - 28, PAD + y * CELL + CELL / 2 - 12);
+                num.FillColor = new Color(240, 217, 181);
+                window.Draw(num);
+            }
+
+            // Оранжевая подсветка шашек, которые обязаны рубить
+            var allMoves = board.GetAllValidMoves(currentTurn);
+            bool mustCapture = allMoves.Exists(m => m.IsCapture);
+            if (mustCapture)
+            {
+                var captureCells = allMoves.Where(m => m.IsCapture)
+                                           .Select(m => (m.FromX, m.FromY)).Distinct();
+                foreach (var (fx, fy) in captureCells)
+                {
+                    var hl = new RectangleShape(new Vector2f(CELL, CELL));
+                    hl.Position = new Vector2f(PAD + fx * CELL, PAD + fy * CELL);
+                    hl.FillColor = Color.Transparent;
+                    hl.OutlineColor = new Color(255, 120, 0);
+                    hl.OutlineThickness = 4;
+                    window.Draw(hl);
+                }
+            }
+
+            // Подсветка выбранной шашки + точки ходов
             if (selectedX != -1)
             {
                 var hl = new RectangleShape(new Vector2f(CELL, CELL));
@@ -553,12 +583,20 @@ namespace CheckersGame
                 }
             }
 
+            // Шашки с тенями и коронами
             for (int y = 0; y < 8; y++)
                 for (int x = 0; x < 8; x++)
                 {
                     int v = board.Cells[y, x];
                     if (v == Board.EMPTY) continue;
                     float pieceRadius = CELL * 0.4f;
+
+                    var shadow = new CircleShape(pieceRadius);
+                    shadow.Position = new Vector2f(PAD + x * CELL + (CELL - pieceRadius * 2) / 2 + 4,
+                                                   PAD + y * CELL + (CELL - pieceRadius * 2) / 2 + 6);
+                    shadow.FillColor = new Color(0, 0, 0, 70);
+                    window.Draw(shadow);
+
                     var piece = new CircleShape(pieceRadius);
                     piece.Position = new Vector2f(PAD + x * CELL + (CELL - pieceRadius * 2) / 2,
                                                   PAD + y * CELL + (CELL - pieceRadius * 2) / 2);
@@ -566,12 +604,14 @@ namespace CheckersGame
                     piece.OutlineColor = Color.White;
                     piece.OutlineThickness = 2;
                     window.Draw(piece);
+
                     if (Board.IsKing(v))
                     {
-                        var k = new Text("K", font, 34);
-                        k.Position = new Vector2f(PAD + x * CELL + 38, PAD + y * CELL + 20);
-                        k.FillColor = Board.ColorOf(v) == 1 ? Color.White : Color.Black;
-                        window.Draw(k);
+                        DrawCrown(window,
+                                  piece.Position.X + pieceRadius,
+                                  piece.Position.Y + pieceRadius,
+                                  CELL * 0.16f,
+                                  new Color(255, 215, 0));
                     }
                 }
 
@@ -592,6 +632,45 @@ namespace CheckersGame
             window.Draw(countText);
 
             window.Display();
+        }
+
+        //векторная корона для дамок
+        private static void DrawCrown(RenderWindow window, float cx, float cy, float s, Color color)
+        {
+            float baseW = s * 1.6f;
+            float baseH = s * 0.4f;
+            float baseX = cx - baseW / 2;
+            float baseY = cy + s * 0.2f;
+
+            var rect = new RectangleShape(new Vector2f(baseW, baseH));
+            rect.Position = new Vector2f(baseX, baseY);
+            rect.FillColor = color;
+            rect.OutlineColor = new Color(120, 80, 0);
+            rect.OutlineThickness = 1;
+            window.Draw(rect);
+
+            float toothW = baseW / 3;
+            float toothH = s * 0.9f;
+            for (int i = 0; i < 3; i++)
+            {
+                float tx = baseX + i * toothW;
+                var tooth = new ConvexShape(3);
+                tooth.SetPoint(0, new Vector2f(tx, baseY));
+                tooth.SetPoint(1, new Vector2f(tx + toothW, baseY));
+                tooth.SetPoint(2, new Vector2f(tx + toothW / 2, baseY - toothH));
+                tooth.FillColor = color;
+                tooth.OutlineColor = new Color(120, 80, 0);
+                tooth.OutlineThickness = 1;
+                window.Draw(tooth);
+
+                float pearlR = toothW * 0.22f;
+                var pearl = new CircleShape(pearlR);
+                pearl.Position = new Vector2f(tx + toothW / 2 - pearlR, baseY - toothH - pearlR);
+                pearl.FillColor = color;
+                pearl.OutlineColor = new Color(120, 80, 0);
+                pearl.OutlineThickness = 1;
+                window.Draw(pearl);
+            }
         }
 
         private static void DrawPauseOverlay(RenderWindow window, Font font)
