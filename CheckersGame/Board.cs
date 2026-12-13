@@ -12,13 +12,14 @@ namespace CheckersGame
 
         public int[,] Cells = new int[8, 8];
 
+        // Начальная расстановка шашек
         public void SetupBoard()
         {
             for (int y = 0; y < 8; y++)
                 for (int x = 0; x < 8; x++)
                 {
                     Cells[y, x] = EMPTY;
-                    if ((x + y) % 2 != 0)
+                    if ((x + y) % 2 != 0)  // только тёмные клетки
                     {
                         if (y < 3) Cells[y, x] = BLACK;
                         else if (y > 4) Cells[y, x] = RED;
@@ -26,9 +27,14 @@ namespace CheckersGame
                 }
         }
 
-        public static int ColorOf(int v) => (v == BLACK || v == BLACK_KING) ? 1 : (v == RED || v == RED_KING) ? 2 : 0;
+        public static int ColorOf(int v) =>
+            (v == BLACK || v == BLACK_KING) ? 1 :
+            (v == RED || v == RED_KING) ? 2 : 0;
+
         public static bool IsKing(int v) => v == BLACK_KING || v == RED_KING;
-        public static bool IsEnemy(int v, int player) => ColorOf(v) != 0 && ColorOf(v) != player;
+
+        public static bool IsEnemy(int v, int player) =>
+            ColorOf(v) != 0 && ColorOf(v) != player;
 
         private static int ForwardDir(int player) => player == 1 ? 1 : -1;
         private static int LastRank(int player) => player == 1 ? 7 : 0;
@@ -43,6 +49,7 @@ namespace CheckersGame
 
         public bool IsValidCell(int x, int y) => x >= 0 && x < 8 && y >= 0 && y < 8;
 
+        // Ходы ОДНОЙ шашки (включая серийные взятия)
         public List<Move> GetValidMoves(int sx, int sy, int player)
         {
             var result = new List<Move>();
@@ -52,7 +59,7 @@ namespace CheckersGame
             var path = new List<(int, int)>();
             FindJumps(sx, sy, IsKing(Cells[sy, sx]), player, sx, sy, captured, path, result);
 
-            if (result.Count > 0) return result;
+            if (result.Count > 0) return result;  // есть взятия — только они
 
             bool king = IsKing(Cells[sy, sx]);
             foreach (var (dx, dy) in Directions(player, king))
@@ -64,6 +71,33 @@ namespace CheckersGame
             return result;
         }
 
+        //МЕТОД: все ходы игрока с учётом обязательного взятия
+        // Если хоть одна шашка может рубить — возвращаем только рубки
+        public List<Move> GetAllValidMoves(int player)
+        {
+            var allMoves = new List<Move>();
+            var captureMoves = new List<Move>();
+
+            for (int y = 0; y < 8; y++)
+                for (int x = 0; x < 8; x++)
+                {
+                    if (ColorOf(Cells[y, x]) == player)
+                    {
+                        foreach (var move in GetValidMoves(x, y, player))
+                        {
+                            allMoves.Add(move);
+                            if (move.IsCapture)
+                                captureMoves.Add(move);
+                        }
+                    }
+                }
+
+            if (captureMoves.Count > 0)
+                return captureMoves;   // обязательное взятие
+            return allMoves;
+        }
+
+        // Рекурсия для серийных взятий
         private void FindJumps(int x, int y, bool isKing, int player,
                                int ox, int oy, HashSet<(int, int)> captured,
                                List<(int, int)> path, List<Move> result)
