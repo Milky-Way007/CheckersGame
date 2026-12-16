@@ -4,7 +4,7 @@ using SFML.System;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;   
+using System.Linq;
 
 namespace CheckersGame
 {
@@ -12,6 +12,7 @@ namespace CheckersGame
     {
         Menu,
         Setup,
+        BotSetup,
         Playing,
         Paused,
         GameOver,
@@ -61,6 +62,7 @@ namespace CheckersGame
         const int BOT_PLAYER = 2;
 
         static List<MenuButton> menuButtons = new List<MenuButton>();
+        static List<MenuButton> botDifficultyButtons = new List<MenuButton>();
 
         static string player1Name = "Игрок 1";
         static string player2Name = "Игрок 2";
@@ -72,6 +74,7 @@ namespace CheckersGame
         static Stopwatch botDelay = new Stopwatch();
 
         static Rating rating = new Rating();
+        static BotDifficulty botDifficulty = BotDifficulty.Medium;
 
         public static void Main()
         {
@@ -107,6 +110,12 @@ namespace CheckersGame
             menuButtons.Add(new MenuButton(300, 440, 300, 60, "Рейтинг", "rating", font));
             menuButtons.Add(new MenuButton(300, 520, 300, 60, "Выход", "exit", font));
 
+            botDifficultyButtons.Clear();
+            botDifficultyButtons.Add(new MenuButton(300, 320, 300, 60, "Новичок", "bot_easy", font));
+            botDifficultyButtons.Add(new MenuButton(300, 400, 300, 60, "Средний", "bot_medium", font));
+            botDifficultyButtons.Add(new MenuButton(300, 480, 300, 60, "Продвинутый", "bot_hard", font));
+            botDifficultyButtons.Add(new MenuButton(300, 560, 300, 60, "Назад", "bot_back", font));
+
             window.MouseButtonPressed += (s, e) =>
             {
                 if (e.Button != Mouse.Button.Left) return;
@@ -122,14 +131,7 @@ namespace CheckersGame
                         {
                             if (button.Action == "play_bot")
                             {
-                                isPvP = false;
-                                player2Name = "Бот";
-                                board.SetupBoard();
-                                currentTurn = 1;
-                                gameOver = -1;
-                                botThinking = false;
-                                timer.Restart();
-                                gameState = GameState.Playing;
+                                gameState = GameState.BotSetup;
                             }
                             else if (button.Action == "play_pvp")
                             {
@@ -146,6 +148,39 @@ namespace CheckersGame
                             {
                                 window.Close();
                             }
+                            break;
+                        }
+                    }
+                }
+                else if (gameState == GameState.BotSetup)
+                {
+                    foreach (var button in botDifficultyButtons)
+                    {
+                        if (button.IsHovered(mousePos))
+                        {
+                            if (button.Action == "bot_back")
+                            {
+                                gameState = GameState.Menu;
+                                break;
+                            }
+
+                            if (button.Action == "bot_easy")
+                                botDifficulty = BotDifficulty.Easy;
+                            else if (button.Action == "bot_medium")
+                                botDifficulty = BotDifficulty.Medium;
+                            else if (button.Action == "bot_hard")
+                                botDifficulty = BotDifficulty.Hard;
+
+                            isPvP = false;
+                            player2Name = "Бот";
+                            board.SetupBoard();
+                            currentTurn = 1;
+                            selectedX = selectedY = -1;
+                            validMoves.Clear();
+                            gameOver = -1;
+                            botThinking = false;
+                            timer.Restart();
+                            gameState = GameState.Playing;
                             break;
                         }
                     }
@@ -302,6 +337,8 @@ namespace CheckersGame
                         gameState = GameState.Paused;
                     else if (gameState == GameState.Paused)
                         gameState = GameState.Playing;
+                    else if (gameState == GameState.BotSetup)
+                        gameState = GameState.Menu;
                 }
             };
 
@@ -317,6 +354,10 @@ namespace CheckersGame
 
                     case GameState.Setup:
                         DrawSetupScreen(window, font);
+                        break;
+
+                    case GameState.BotSetup:
+                        DrawBotSetupScreen(window, font);
                         break;
 
                     case GameState.Playing:
@@ -345,7 +386,7 @@ namespace CheckersGame
             {
                 if (!botThinking)
                 {
-                    var botMove = Bot.GetMove(board, BOT_PLAYER);
+                    var botMove = Bot.GetMove(board, BOT_PLAYER, botDifficulty);
                     if (botMove != null)
                     {
                         board.ApplyMove(botMove);
@@ -392,6 +433,34 @@ namespace CheckersGame
             subtitle.FillColor = new Color(200, 200, 200);
             window.Draw(subtitle);
             foreach (var button in menuButtons) button.Draw(window);
+            window.Display();
+        }
+
+        private static void DrawBotSetupScreen(RenderWindow window, Font font)
+        {
+            window.Clear(new Color(30, 30, 30));
+
+            var title = new Text("Уровень сложности", font, 48);
+            title.Position = new Vector2f(240, 150);
+            title.FillColor = new Color(255, 200, 50);
+            window.Draw(title);
+
+            var desc = new Text("Новичок - случайные ходы", font, 20);
+            desc.Position = new Vector2f(250, 220);
+            desc.FillColor = new Color(180, 180, 180);
+            window.Draw(desc);
+
+            var desc2 = new Text("Средний - эвристика ходов", font, 20);
+            desc2.Position = new Vector2f(250, 250);
+            desc2.FillColor = new Color(180, 180, 180);
+            window.Draw(desc2);
+
+            var desc3 = new Text("Продвинутый - просчёт на ход вперёд", font, 20);
+            desc3.Position = new Vector2f(250, 280);
+            desc3.FillColor = new Color(180, 180, 180);
+            window.Draw(desc3);
+
+            foreach (var button in botDifficultyButtons) button.Draw(window);
             window.Display();
         }
 
@@ -504,7 +573,6 @@ namespace CheckersGame
             window.Display();
         }
 
-        // обновленный метод отрисовки игры (графика)
         private static void DrawGame(RenderWindow window, Board board, Font font,
                                       int selectedX, int selectedY, List<Move> validMoves,
                                       int currentTurn, Stopwatch timer, int gameOver)
@@ -523,7 +591,6 @@ namespace CheckersGame
                     window.Draw(sq);
                 }
 
-            // Золотая рамка поля
             var border = new RectangleShape(new Vector2f(8 * CELL, 8 * CELL));
             border.Position = new Vector2f(PAD, PAD);
             border.FillColor = Color.Transparent;
@@ -531,7 +598,6 @@ namespace CheckersGame
             border.OutlineThickness = 3;
             window.Draw(border);
 
-            // Координаты a-h (снизу) и 1-8 (слева)
             for (int x = 0; x < 8; x++)
             {
                 var letter = new Text(((char)('a' + x)).ToString(), font, 20);
@@ -547,7 +613,6 @@ namespace CheckersGame
                 window.Draw(num);
             }
 
-            // Оранжевая подсветка шашек, которые обязаны рубить
             var allMoves = board.GetAllValidMoves(currentTurn);
             bool mustCapture = allMoves.Exists(m => m.IsCapture);
             if (mustCapture)
@@ -565,7 +630,6 @@ namespace CheckersGame
                 }
             }
 
-            // Подсветка выбранной шашки + точки ходов
             if (selectedX != -1)
             {
                 var hl = new RectangleShape(new Vector2f(CELL, CELL));
@@ -583,7 +647,6 @@ namespace CheckersGame
                 }
             }
 
-            // Шашки с тенями и коронами
             for (int y = 0; y < 8; y++)
                 for (int x = 0; x < 8; x++)
                 {
@@ -634,7 +697,6 @@ namespace CheckersGame
             window.Display();
         }
 
-        //векторная корона для дамок
         private static void DrawCrown(RenderWindow window, float cx, float cy, float s, Color color)
         {
             float baseW = s * 1.6f;
