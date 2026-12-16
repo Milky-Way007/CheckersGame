@@ -4,6 +4,7 @@ using SFML.System;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 
 namespace CheckersGame
@@ -17,6 +18,15 @@ namespace CheckersGame
         Paused,
         GameOver,
         Rating
+    }
+
+ 
+
+    // Темы оформления
+    public enum Theme
+    {
+        Light,  // Светлая (классическая)
+        Dark    // Тёмная
     }
 
     public class MenuButton
@@ -75,6 +85,15 @@ namespace CheckersGame
 
         static Rating rating = new Rating();
         static BotDifficulty botDifficulty = BotDifficulty.Medium;
+        static Theme currentTheme = Theme.Light;
+
+        // Цвета для тем
+        static Color boardLightColor = new Color(240, 217, 181);
+        static Color boardDarkColor = new Color(60, 40, 20);
+        static Color backgroundColor = new Color(119, 149, 86);
+        static Color frameColor = new Color(101, 67, 33);
+        static Color borderColor = new Color(212, 175, 55);
+        static Color textColor = new Color(240, 217, 181);
 
         public static void Main()
         {
@@ -94,6 +113,7 @@ namespace CheckersGame
 
             Font font = new Font("assets/Roboto-Regular.ttf");
             rating.Load();
+            LoadTheme(); // Загружаем тему из файла
 
             int currentTurn = 1;
             int selectedX = -1, selectedY = -1;
@@ -108,7 +128,8 @@ namespace CheckersGame
             menuButtons.Add(new MenuButton(300, 280, 300, 60, "Играть против бота", "play_bot", font));
             menuButtons.Add(new MenuButton(300, 360, 300, 60, "Играть вдвоём", "play_pvp", font));
             menuButtons.Add(new MenuButton(300, 440, 300, 60, "Рейтинг", "rating", font));
-            menuButtons.Add(new MenuButton(300, 520, 300, 60, "Выход", "exit", font));
+            menuButtons.Add(new MenuButton(300, 520, 300, 60, "Сменить тему", "change_theme", font));
+            menuButtons.Add(new MenuButton(300, 600, 300, 60, "Выход", "exit", font));
 
             botDifficultyButtons.Clear();
             botDifficultyButtons.Add(new MenuButton(300, 320, 300, 60, "Новичок", "bot_easy", font));
@@ -143,6 +164,12 @@ namespace CheckersGame
                             else if (button.Action == "rating")
                             {
                                 gameState = GameState.Rating;
+                            }
+                            else if (button.Action == "change_theme")
+                            {
+                                currentTheme = (currentTheme == Theme.Light) ? Theme.Dark : Theme.Light;
+                                ApplyTheme();
+                                SaveTheme();
                             }
                             else if (button.Action == "exit")
                             {
@@ -380,6 +407,60 @@ namespace CheckersGame
             }
         }
 
+        // Загрузка темы из файла
+        private static void LoadTheme()
+        {
+            try
+            {
+                if (File.Exists("theme.txt"))
+                {
+                    string themeStr = File.ReadAllText("theme.txt").Trim();
+                    if (themeStr == "Dark")
+                        currentTheme = Theme.Dark;
+                    else
+                        currentTheme = Theme.Light;
+                }
+            }
+            catch
+            {
+                currentTheme = Theme.Light;
+            }
+            ApplyTheme();
+        }
+
+        // Сохранение темы в файл
+        private static void SaveTheme()
+        {
+            try
+            {
+                File.WriteAllText("theme.txt", currentTheme.ToString());
+            }
+            catch { }
+        }
+
+        // Применение темы
+        private static void ApplyTheme()
+        {
+            if (currentTheme == Theme.Light)
+            {
+                boardLightColor = new Color(240, 217, 181);
+                boardDarkColor = new Color(60, 40, 20);
+                backgroundColor = new Color(119, 149, 86);
+                frameColor = new Color(101, 67, 33);
+                borderColor = new Color(212, 175, 55);
+                textColor = new Color(240, 217, 181);
+            }
+            else
+            {
+                boardLightColor = new Color(180, 180, 180);
+                boardDarkColor = new Color(40, 40, 40);
+                backgroundColor = new Color(30, 30, 30);
+                frameColor = new Color(20, 20, 20);
+                borderColor = new Color(100, 100, 100);
+                textColor = new Color(200, 200, 200);
+            }
+        }
+
         private static void UpdateGame(Board board, ref int currentTurn, ref int gameOver, ref GameState gameState)
         {
             if (!isPvP && currentTurn == BOT_PLAYER && gameOver == -1)
@@ -425,13 +506,20 @@ namespace CheckersGame
         {
             window.Clear(new Color(30, 30, 30));
             var title = new Text("CHECKERS GAME", font, 56);
-            title.Position = new Vector2f(250, 120);
+            title.Position = new Vector2f(250, 100);
             title.FillColor = new Color(255, 200, 50);
             window.Draw(title);
+
+            var themeText = new Text($"Тема: {(currentTheme == Theme.Light ? "Светлая" : "Тёмная")}", font, 22);
+            themeText.Position = new Vector2f(320, 180);
+            themeText.FillColor = new Color(180, 180, 180);
+            window.Draw(themeText);
+
             var subtitle = new Text("Выбери режим игры", font, 28);
-            subtitle.Position = new Vector2f(320, 200);
+            subtitle.Position = new Vector2f(320, 220);
             subtitle.FillColor = new Color(200, 200, 200);
             window.Draw(subtitle);
+
             foreach (var button in menuButtons) button.Draw(window);
             window.Display();
         }
@@ -577,9 +665,9 @@ namespace CheckersGame
                                       int selectedX, int selectedY, List<Move> validMoves,
                                       int currentTurn, Stopwatch timer, int gameOver)
         {
-            window.Clear(new Color(119, 149, 86));
+            window.Clear(backgroundColor);
             var frame = new RectangleShape(new Vector2f(900, 900));
-            frame.FillColor = new Color(101, 67, 33);
+            frame.FillColor = frameColor;
             window.Draw(frame);
 
             for (int y = 0; y < 8; y++)
@@ -587,14 +675,14 @@ namespace CheckersGame
                 {
                     var sq = new RectangleShape(new Vector2f(CELL, CELL));
                     sq.Position = new Vector2f(PAD + x * CELL, PAD + y * CELL);
-                    sq.FillColor = ((x + y) % 2 == 0) ? new Color(240, 217, 181) : new Color(60, 40, 20);
+                    sq.FillColor = ((x + y) % 2 == 0) ? boardLightColor : boardDarkColor;
                     window.Draw(sq);
                 }
 
             var border = new RectangleShape(new Vector2f(8 * CELL, 8 * CELL));
             border.Position = new Vector2f(PAD, PAD);
             border.FillColor = Color.Transparent;
-            border.OutlineColor = new Color(212, 175, 55);
+            border.OutlineColor = borderColor;
             border.OutlineThickness = 3;
             window.Draw(border);
 
@@ -602,14 +690,14 @@ namespace CheckersGame
             {
                 var letter = new Text(((char)('a' + x)).ToString(), font, 20);
                 letter.Position = new Vector2f(PAD + x * CELL + CELL / 2 - letter.GetLocalBounds().Width / 2, PAD + 8 * CELL + 14);
-                letter.FillColor = new Color(240, 217, 181);
+                letter.FillColor = textColor;
                 window.Draw(letter);
             }
             for (int y = 0; y < 8; y++)
             {
                 var num = new Text((8 - y).ToString(), font, 20);
                 num.Position = new Vector2f(PAD - 28, PAD + y * CELL + CELL / 2 - 12);
-                num.FillColor = new Color(240, 217, 181);
+                num.FillColor = textColor;
                 window.Draw(num);
             }
 
