@@ -218,6 +218,7 @@ namespace CheckersGame
                             validMoves.Clear();
                             gameOver = -1;
                             botThinking = false;
+                            isAnimating = false;
                             timer.Restart();
                             gameState = GameState.Playing;
                             break;
@@ -259,6 +260,7 @@ namespace CheckersGame
                         currentTurn = 1;
                         gameOver = -1;
                         botThinking = false;
+                        isAnimating = false;
                         inputMode = 0;
                         timer.Restart();
                         gameState = GameState.Playing;
@@ -266,6 +268,18 @@ namespace CheckersGame
                 }
                 else if (gameState == GameState.Playing)
                 {
+                    // Клик по кнопке "Выйти" в правом верхнем углу (x: 800-890, y: 8-42)
+                    if (mousePos.X >= 800 && mousePos.X <= 890 &&
+                        mousePos.Y >= 8 && mousePos.Y <= 42)
+                    {
+                        isAnimating = false;
+                        botThinking = false;
+                        selectedX = selectedY = -1;
+                        validMoves.Clear();
+                        gameState = GameState.Menu;
+                        return;
+                    }
+
                     if (gameOver != -1) return;
                     if (!isPvP && (currentTurn != 1 || botThinking || isAnimating)) return;
 
@@ -335,10 +349,21 @@ namespace CheckersGame
                 }
                 else if (gameState == GameState.Paused)
                 {
+                    // Кнопка "Продолжить"
                     if (mousePos.X >= 300 && mousePos.X <= 600 &&
                         mousePos.Y >= 450 && mousePos.Y <= 510)
                     {
                         gameState = GameState.Playing;
+                    }
+                    // Кнопка "Выйти в меню"
+                    else if (mousePos.X >= 300 && mousePos.X <= 600 &&
+                             mousePos.Y >= 540 && mousePos.Y <= 600)
+                    {
+                        isAnimating = false;
+                        botThinking = false;
+                        selectedX = selectedY = -1;
+                        validMoves.Clear();
+                        gameState = GameState.Menu;
                     }
                 }
                 else if (gameState == GameState.GameOver)
@@ -545,7 +570,6 @@ namespace CheckersGame
                     string winner = gameOver == 1 ? player1Name : player2Name;
                     string loser = gameOver == 1 ? player2Name : player1Name;
 
-                    // Добавляем бота в рейтинг с пометкой
                     if (!isPvP)
                     {
                         if (winner == "Бот") winner = "Бот";
@@ -881,11 +905,24 @@ namespace CheckersGame
             nameText.FillColor = currentTurn == 1 ? Color.White : new Color(255, 180, 180);
             window.Draw(nameText);
 
-            // Таймер (справа вверху)
+            // Таймер (справа вверху, чуть левее, чтобы не мешать кнопке выхода)
             var timeText = new Text(FormatTime(timer.Elapsed), font, 22);
-            timeText.Position = new Vector2f(760, 10);
+            timeText.Position = new Vector2f(700, 10);
             timeText.FillColor = Color.White;
             window.Draw(timeText);
+
+            // Кнопка "Выйти" в правом верхнем углу (x: 800-890, y: 8-42)
+            var exitBtn = new RectangleShape(new Vector2f(90, 34));
+            exitBtn.Position = new Vector2f(800, 8);
+            exitBtn.FillColor = new Color(60, 60, 60);
+            exitBtn.OutlineColor = new Color(200, 200, 200);
+            exitBtn.OutlineThickness = 1;
+            window.Draw(exitBtn);
+
+            var exitText = new Text("Выйти", font, 20);
+            exitText.Position = new Vector2f(816, 12);
+            exitText.FillColor = Color.White;
+            window.Draw(exitText);
 
             // Счётчик шашек — по центру сверху, с цветами
             int blackCount = board.CountPieces(1);
@@ -897,7 +934,7 @@ namespace CheckersGame
             var blackText = new Text(blackStr, font, 22);
             var redText = new Text(redStr, font, 22);
 
-            float gap = 30; // расстояние между блоками
+            float gap = 30;
             float totalWidth = blackText.GetLocalBounds().Width + gap + redText.GetLocalBounds().Width;
             float startX = (900 - totalWidth) / 2;
 
@@ -969,8 +1006,22 @@ namespace CheckersGame
             continueText.Position = new Vector2f(340, 465);
             continueText.FillColor = Color.White;
             window.Draw(continueText);
+
+            // Кнопка "Выйти в меню" в паузе
+            var exitPauseBtn = new RectangleShape(new Vector2f(300, 60));
+            exitPauseBtn.Position = new Vector2f(300, 540);
+            exitPauseBtn.FillColor = new Color(60, 60, 60);
+            exitPauseBtn.OutlineColor = new Color(200, 200, 200);
+            exitPauseBtn.OutlineThickness = 2;
+            window.Draw(exitPauseBtn);
+
+            var exitPauseText = new Text("Выйти в меню", font, 28);
+            exitPauseText.Position = new Vector2f(340, 555);
+            exitPauseText.FillColor = Color.White;
+            window.Draw(exitPauseText);
+
             var hint = new Text("Или нажми Esc", font, 20);
-            hint.Position = new Vector2f(370, 540);
+            hint.Position = new Vector2f(370, 630);
             hint.FillColor = new Color(180, 180, 180);
             window.Draw(hint);
             window.Display();
