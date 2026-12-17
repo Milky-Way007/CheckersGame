@@ -6,18 +6,22 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace CheckersGame
 {
     public enum GameState
     {
         Menu,
-        Setup,
-        BotSetup,
+        Difficulty,
+        Settings,
+        About,
+        ExitConfirm,
         Playing,
         Paused,
         GameOver,
-        Rating
+        Stats
     }
 
     public enum Theme
@@ -69,14 +73,16 @@ namespace CheckersGame
         const int BOT_PLAYER = 2;
         const float ANIM_DURATION = 400;
 
-        static List<MenuButton> menuButtons = new List<MenuButton>();
-        static List<MenuButton> botDifficultyButtons = new List<MenuButton>();
+        // Ключ для AES-шифрования (32 байта = 256 бит)
+        static readonly byte[] AES_KEY = Encoding.UTF8.GetBytes("CheckersGame2026KeyForScores!!");
+        static readonly byte[] AES_IV = Encoding.UTF8.GetBytes("CheckersIV2026!!");
 
-        static string player1Name = "Игрок 1";
-        static string player2Name = "Игрок 2";
+        static List<MenuButton> menuButtons = new List<MenuButton>();
+        static List<MenuButton> difficultyButtons = new List<MenuButton>();
+
+        static string playerName = "Игрок";
         static string currentInput = "";
         static int inputMode = 0;
-        static bool isPvP = false;
 
         static bool botThinking = false;
         static Stopwatch botDelay = new Stopwatch();
@@ -91,6 +97,9 @@ namespace CheckersGame
         static Rating rating = new Rating();
         static BotDifficulty botDifficulty = BotDifficulty.Medium;
         static Theme currentTheme = Theme.Light;
+
+        static int movesMade = 0;
+        static int piecesCaptured = 0;
 
         static Color boardLightColor = new Color(240, 217, 181);
         static Color boardDarkColor = new Color(60, 40, 20);
@@ -119,26 +128,26 @@ namespace CheckersGame
             var validMoves = new List<Move>();
             int gameOver = -1;
             var timer = new Stopwatch();
-            timer.Start();
 
             GameState gameState = GameState.Menu;
 
             menuButtons.Clear();
-            menuButtons.Add(new MenuButton(300, 320, 300, 60, "Играть против бота", "play_bot", font));
-            menuButtons.Add(new MenuButton(300, 400, 300, 60, "Играть вдвоём", "play_pvp", font));
-            menuButtons.Add(new MenuButton(300, 480, 300, 60, "Рейтинг", "rating", font));
-            menuButtons.Add(new MenuButton(300, 560, 300, 60, "Сменить тему", "change_theme", font));
-            menuButtons.Add(new MenuButton(300, 640, 300, 60, "Выход", "exit", font));
+            menuButtons.Add(new MenuButton(300, 250, 300, 60, "Начать игру", "start", font));
+            menuButtons.Add(new MenuButton(300, 330, 300, 60, "Сложность", "difficulty", font));
+            menuButtons.Add(new MenuButton(300, 410, 300, 60, "Настройки", "settings", font));
+            menuButtons.Add(new MenuButton(300, 490, 300, 60, "Статистика", "stats", font));
+            menuButtons.Add(new MenuButton(300, 570, 300, 60, "О создателях", "about", font));
+            menuButtons.Add(new MenuButton(300, 650, 300, 60, "Выход", "exit", font));
 
-            botDifficultyButtons.Clear();
-            botDifficultyButtons.Add(new MenuButton(300, 320, 300, 60, "Новичок", "bot_easy", font));
-            botDifficultyButtons.Add(new MenuButton(300, 400, 300, 60, "Средний", "bot_medium", font));
-            botDifficultyButtons.Add(new MenuButton(300, 480, 300, 60, "Продвинутый", "bot_hard", font));
-            botDifficultyButtons.Add(new MenuButton(300, 560, 300, 60, "Назад", "bot_back", font));
+            difficultyButtons.Clear();
+            difficultyButtons.Add(new MenuButton(300, 300, 300, 60, "Новичок", "diff_easy", font));
+            difficultyButtons.Add(new MenuButton(300, 380, 300, 60, "Средний", "diff_medium", font));
+            difficultyButtons.Add(new MenuButton(300, 460, 300, 60, "Продвинутый", "diff_hard", font));
+            difficultyButtons.Add(new MenuButton(300, 540, 300, 60, "Назад", "diff_back", font));
 
             window.TextEntered += (s, e) =>
             {
-                if (gameState == GameState.Setup && inputMode > 0)
+                if (gameState == GameState.Settings && inputMode == 1)
                 {
                     char c = e.Unicode[0];
                     if (char.IsLetterOrDigit(c) || c == ' ' || c == '_' || c == '-')
@@ -152,7 +161,6 @@ namespace CheckersGame
             window.MouseButtonPressed += (s, e) =>
             {
                 if (e.Button != Mouse.Button.Left) return;
-
                 var mp = Mouse.GetPosition(window);
                 Vector2f mousePos = new Vector2f(mp.X, mp.Y);
 
@@ -162,115 +170,108 @@ namespace CheckersGame
                     {
                         if (button.IsHovered(mousePos))
                         {
-                            if (button.Action == "play_bot")
+                            if (button.Action == "start")
                             {
-                                gameState = GameState.BotSetup;
+                                movesMade = 0;
+                                piecesCaptured = 0;
+                                board.SetupBoard();
+                                currentTurn = 1;
+                                selectedX = selectedY = -1;
+                                validMoves.Clear();
+                                gameOver = -1;
+                                botThinking = false;
+                                isAnimating = false;
+                                timer.Restart();
+                                gameState = GameState.Playing;
                             }
-                            else if (button.Action == "play_pvp")
+                            else if (button.Action == "difficulty")
                             {
-                                isPvP = true;
+                                gameState = GameState.Difficulty;
+                            }
+                            else if (button.Action == "settings")
+                            {
                                 inputMode = 1;
-                                currentInput = player1Name;
-                                gameState = GameState.Setup;
+                                currentInput = playerName;
+                                gameState = GameState.Settings;
                             }
-                            else if (button.Action == "rating")
+                            else if (button.Action == "stats")
                             {
-                                gameState = GameState.Rating;
+                                gameState = GameState.Stats;
                             }
-                            else if (button.Action == "change_theme")
+                            else if (button.Action == "about")
                             {
-                                currentTheme = (currentTheme == Theme.Light) ? Theme.Dark : Theme.Light;
-                                ApplyTheme();
-                                SaveTheme();
+                                gameState = GameState.About;
                             }
                             else if (button.Action == "exit")
                             {
-                                window.Close();
+                                gameState = GameState.ExitConfirm;
                             }
                             break;
                         }
                     }
                 }
-                else if (gameState == GameState.BotSetup)
+                else if (gameState == GameState.Difficulty)
                 {
-                    foreach (var button in botDifficultyButtons)
+                    foreach (var button in difficultyButtons)
                     {
                         if (button.IsHovered(mousePos))
                         {
-                            if (button.Action == "bot_back")
-                            {
-                                gameState = GameState.Menu;
-                                break;
-                            }
-
-                            if (button.Action == "bot_easy")
-                                botDifficulty = BotDifficulty.Easy;
-                            else if (button.Action == "bot_medium")
-                                botDifficulty = BotDifficulty.Medium;
-                            else if (button.Action == "bot_hard")
-                                botDifficulty = BotDifficulty.Hard;
-
-                            isPvP = false;
-                            player2Name = "Бот";
-                            board.SetupBoard();
-                            currentTurn = 1;
-                            selectedX = selectedY = -1;
-                            validMoves.Clear();
-                            gameOver = -1;
-                            botThinking = false;
-                            isAnimating = false;
-                            timer.Restart();
-                            gameState = GameState.Playing;
+                            if (button.Action == "diff_easy") botDifficulty = BotDifficulty.Easy;
+                            else if (button.Action == "diff_medium") botDifficulty = BotDifficulty.Medium;
+                            else if (button.Action == "diff_hard") botDifficulty = BotDifficulty.Hard;
+                            else if (button.Action == "diff_back") gameState = GameState.Menu;
                             break;
                         }
                     }
                 }
-                else if (gameState == GameState.Setup)
+                else if (gameState == GameState.Settings)
                 {
-                    if (mousePos.X >= 250 && mousePos.X <= 650 &&
-                        mousePos.Y >= 290 && mousePos.Y <= 340)
+                    if (mousePos.X >= 250 && mousePos.X <= 650 && mousePos.Y >= 290 && mousePos.Y <= 340)
                     {
-                        if (inputMode == 2)
-                            player2Name = currentInput.Length > 0 ? currentInput : "Игрок 2";
-
                         inputMode = 1;
-                        currentInput = player1Name;
+                        currentInput = playerName;
                     }
-                    else if (mousePos.X >= 250 && mousePos.X <= 650 &&
-                             mousePos.Y >= 410 && mousePos.Y <= 460)
+                    else if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 400 && mousePos.Y <= 460)
                     {
-                        if (inputMode == 1)
-                            player1Name = currentInput.Length > 0 ? currentInput : "Игрок 1";
-
-                        inputMode = 2;
-                        currentInput = player2Name;
+                        currentTheme = (currentTheme == Theme.Light) ? Theme.Dark : Theme.Light;
+                        ApplyTheme();
                     }
-                    else if (mousePos.X >= 300 && mousePos.X <= 600 &&
-                             mousePos.Y >= 500 && mousePos.Y <= 560)
+                    else if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 500 && mousePos.Y <= 560)
                     {
-                        if (inputMode == 1)
-                            player1Name = currentInput.Length > 0 ? currentInput : "Игрок 1";
-                        else if (inputMode == 2)
-                            player2Name = currentInput.Length > 0 ? currentInput : "Игрок 2";
-
-                        if (player1Name.Length == 0) player1Name = "Игрок 1";
-                        if (player2Name.Length == 0) player2Name = "Игрок 2";
-
-                        board.SetupBoard();
-                        currentTurn = 1;
-                        gameOver = -1;
-                        botThinking = false;
-                        isAnimating = false;
+                        playerName = currentInput.Length > 0 ? currentInput : "Игрок";
+                        SaveTheme();
                         inputMode = 0;
-                        timer.Restart();
-                        gameState = GameState.Playing;
+                        gameState = GameState.Menu;
+                    }
+                }
+                else if (gameState == GameState.ExitConfirm)
+                {
+                    if (mousePos.X >= 300 && mousePos.X <= 440 && mousePos.Y >= 450 && mousePos.Y <= 510)
+                    {
+                        window.Close();
+                    }
+                    else if (mousePos.X >= 460 && mousePos.X <= 600 && mousePos.Y >= 450 && mousePos.Y <= 510)
+                    {
+                        gameState = GameState.Menu;
+                    }
+                }
+                else if (gameState == GameState.Stats)
+                {
+                    if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 700 && mousePos.Y <= 760)
+                    {
+                        gameState = GameState.Menu;
+                    }
+                }
+                else if (gameState == GameState.About)
+                {
+                    if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 600 && mousePos.Y <= 660)
+                    {
+                        gameState = GameState.Menu;
                     }
                 }
                 else if (gameState == GameState.Playing)
                 {
-                    // Клик по кнопке "Выйти" в правом верхнем углу (x: 800-890, y: 8-42)
-                    if (mousePos.X >= 800 && mousePos.X <= 890 &&
-                        mousePos.Y >= 8 && mousePos.Y <= 42)
+                    if (mousePos.X >= 800 && mousePos.X <= 890 && mousePos.Y >= 8 && mousePos.Y <= 42)
                     {
                         isAnimating = false;
                         botThinking = false;
@@ -281,10 +282,9 @@ namespace CheckersGame
                     }
 
                     if (gameOver != -1) return;
-                    if (!isPvP && (currentTurn != 1 || botThinking || isAnimating)) return;
+                    if (currentTurn != 1 || botThinking || isAnimating) return;
 
-                    if (mp.X < PAD || mp.X >= PAD + 8 * CELL ||
-                        mp.Y < PAD || mp.Y >= PAD + 8 * CELL) return;
+                    if (mp.X < PAD || mp.X >= PAD + 8 * CELL || mp.Y < PAD || mp.Y >= PAD + 8 * CELL) return;
 
                     int gx = (mp.X - PAD) / CELL;
                     int gy = (mp.Y - PAD) / CELL;
@@ -298,6 +298,8 @@ namespace CheckersGame
                         if (move != null)
                         {
                             board.ApplyMove(move);
+                            movesMade++;
+                            if (move.IsCapture) piecesCaptured++;
 
                             var nextMoves = board.GetValidMoves(move.ToX, move.ToY, currentTurn);
                             bool canContinueCapture = move.IsCapture && nextMoves.Exists(m => m.IsCapture);
@@ -329,11 +331,7 @@ namespace CheckersGame
                                 selectedX = gx; selectedY = gy;
                                 validMoves = captureMoves;
                             }
-                            else
-                            {
-                                selectedX = selectedY = -1;
-                                validMoves.Clear();
-                            }
+                            else { selectedX = selectedY = -1; validMoves.Clear(); }
                         }
                         else
                         {
@@ -341,72 +339,50 @@ namespace CheckersGame
                             validMoves = board.GetValidMoves(gx, gy, currentTurn);
                         }
                     }
-                    else
-                    {
-                        selectedX = selectedY = -1;
-                        validMoves.Clear();
-                    }
+                    else { selectedX = selectedY = -1; validMoves.Clear(); }
                 }
                 else if (gameState == GameState.Paused)
                 {
-                    // Кнопка "Продолжить"
-                    if (mousePos.X >= 300 && mousePos.X <= 600 &&
-                        mousePos.Y >= 450 && mousePos.Y <= 510)
+                    if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 350 && mousePos.Y <= 410)
+                        gameState = GameState.Playing;
+                    else if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 430 && mousePos.Y <= 490)
                     {
+                        movesMade = 0; piecesCaptured = 0;
+                        board.SetupBoard(); currentTurn = 1; gameOver = -1;
+                        botThinking = false; isAnimating = false;
+                        selectedX = selectedY = -1; validMoves.Clear();
+                        timer.Restart();
                         gameState = GameState.Playing;
                     }
-                    // Кнопка "Выйти в меню"
-                    else if (mousePos.X >= 300 && mousePos.X <= 600 &&
-                             mousePos.Y >= 540 && mousePos.Y <= 600)
+                    else if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 510 && mousePos.Y <= 570)
                     {
-                        isAnimating = false;
-                        botThinking = false;
-                        selectedX = selectedY = -1;
-                        validMoves.Clear();
+                        isAnimating = false; botThinking = false;
+                        selectedX = selectedY = -1; validMoves.Clear();
                         gameState = GameState.Menu;
                     }
                 }
                 else if (gameState == GameState.GameOver)
                 {
-                    if (mousePos.X >= 300 && mousePos.X <= 600 &&
-                        mousePos.Y >= 500 && mousePos.Y <= 560)
-                    {
+                    if (mousePos.X >= 300 && mousePos.X <= 440 && mousePos.Y >= 500 && mousePos.Y <= 560)
                         gameState = GameState.Menu;
-                    }
-                }
-                else if (gameState == GameState.Rating)
-                {
-                    if (mousePos.X >= 300 && mousePos.X <= 600 &&
-                        mousePos.Y >= 700 && mousePos.Y <= 760)
+                    else if (mousePos.X >= 460 && mousePos.X <= 600 && mousePos.Y >= 500 && mousePos.Y <= 560)
                     {
-                        gameState = GameState.Menu;
+                        movesMade = 0; piecesCaptured = 0;
+                        board.SetupBoard(); currentTurn = 1; gameOver = -1;
+                        botThinking = false; isAnimating = false;
+                        selectedX = selectedY = -1; validMoves.Clear();
+                        timer.Restart();
+                        gameState = GameState.Playing;
                     }
                 }
             };
 
             window.KeyPressed += (s, e) =>
             {
-                if (gameState == GameState.Setup && inputMode > 0)
+                if (gameState == GameState.Settings && inputMode == 1)
                 {
-                    if (e.Code == Keyboard.Key.Return)
-                    {
-                        if (inputMode == 1)
-                        {
-                            player1Name = currentInput.Length > 0 ? currentInput : "Игрок 1";
-                            inputMode = 2;
-                            currentInput = player2Name;
-                        }
-                        else if (inputMode == 2)
-                        {
-                            player2Name = currentInput.Length > 0 ? currentInput : "Игрок 2";
-                            inputMode = 0;
-                        }
-                    }
-                    else if (e.Code == Keyboard.Key.BackSpace)
-                    {
-                        if (currentInput.Length > 0)
-                            currentInput = currentInput.Substring(0, currentInput.Length - 1);
-                    }
+                    if (e.Code == Keyboard.Key.BackSpace && currentInput.Length > 0)
+                        currentInput = currentInput.Substring(0, currentInput.Length - 1);
                     else if (e.Code == Keyboard.Key.Escape)
                     {
                         inputMode = 0;
@@ -415,11 +391,11 @@ namespace CheckersGame
                 }
                 else if (e.Code == Keyboard.Key.Escape)
                 {
-                    if (gameState == GameState.Playing)
-                        gameState = GameState.Paused;
-                    else if (gameState == GameState.Paused)
-                        gameState = GameState.Playing;
-                    else if (gameState == GameState.BotSetup)
+                    if (gameState == GameState.Playing) gameState = GameState.Paused;
+                    else if (gameState == GameState.Paused) gameState = GameState.Playing;
+                    else if (gameState == GameState.Difficulty || gameState == GameState.Settings ||
+                             gameState == GameState.About || gameState == GameState.ExitConfirm ||
+                             gameState == GameState.Stats)
                         gameState = GameState.Menu;
                 }
             };
@@ -430,34 +406,18 @@ namespace CheckersGame
 
                 switch (gameState)
                 {
-                    case GameState.Menu:
-                        DrawMenu(window, font);
-                        break;
-
-                    case GameState.Setup:
-                        DrawSetupScreen(window, font);
-                        break;
-
-                    case GameState.BotSetup:
-                        DrawBotSetupScreen(window, font);
-                        break;
-
+                    case GameState.Menu: DrawMenu(window, font); break;
+                    case GameState.Difficulty: DrawDifficultyScreen(window, font); break;
+                    case GameState.Settings: DrawSettingsScreen(window, font); break;
+                    case GameState.About: DrawAboutScreen(window, font); break;
+                    case GameState.ExitConfirm: DrawExitConfirm(window, font); break;
+                    case GameState.Stats: DrawStatsScreen(window, font); break;
                     case GameState.Playing:
                         UpdateGame(board, ref currentTurn, ref gameOver, ref gameState);
                         DrawGame(window, board, font, selectedX, selectedY, validMoves, currentTurn, timer, gameOver);
                         break;
-
-                    case GameState.Paused:
-                        DrawPauseOverlay(window, font);
-                        break;
-
-                    case GameState.GameOver:
-                        DrawGameOver(window, font, gameOver);
-                        break;
-
-                    case GameState.Rating:
-                        DrawRatingScreen(window, font);
-                        break;
+                    case GameState.Paused: DrawPauseOverlay(window, font); break;
+                    case GameState.GameOver: DrawGameOver(window, font, gameOver); break;
                 }
             }
         }
@@ -469,25 +429,17 @@ namespace CheckersGame
                 if (File.Exists("theme.txt"))
                 {
                     string themeStr = File.ReadAllText("theme.txt").Trim();
-                    if (themeStr == "Dark")
-                        currentTheme = Theme.Dark;
-                    else
-                        currentTheme = Theme.Light;
+                    if (themeStr == "Dark") currentTheme = Theme.Dark;
+                    else currentTheme = Theme.Light;
                 }
             }
-            catch
-            {
-                currentTheme = Theme.Light;
-            }
+            catch { currentTheme = Theme.Light; }
             ApplyTheme();
         }
 
         private static void SaveTheme()
         {
-            try
-            {
-                File.WriteAllText("theme.txt", currentTheme.ToString());
-            }
+            try { File.WriteAllText("theme.txt", currentTheme.ToString()); }
             catch { }
         }
 
@@ -495,21 +447,15 @@ namespace CheckersGame
         {
             if (currentTheme == Theme.Light)
             {
-                boardLightColor = new Color(240, 217, 181);
-                boardDarkColor = new Color(60, 40, 20);
-                backgroundColor = new Color(119, 149, 86);
-                frameColor = new Color(101, 67, 33);
-                borderColor = new Color(212, 175, 55);
-                textColor = new Color(240, 217, 181);
+                boardLightColor = new Color(240, 217, 181); boardDarkColor = new Color(60, 40, 20);
+                backgroundColor = new Color(119, 149, 86); frameColor = new Color(101, 67, 33);
+                borderColor = new Color(212, 175, 55); textColor = new Color(240, 217, 181);
             }
             else
             {
-                boardLightColor = new Color(180, 180, 180);
-                boardDarkColor = new Color(40, 40, 40);
-                backgroundColor = new Color(30, 30, 30);
-                frameColor = new Color(20, 20, 20);
-                borderColor = new Color(100, 100, 100);
-                textColor = new Color(200, 200, 200);
+                boardLightColor = new Color(180, 180, 180); boardDarkColor = new Color(40, 40, 40);
+                backgroundColor = new Color(30, 30, 30); frameColor = new Color(20, 20, 20);
+                borderColor = new Color(100, 100, 100); textColor = new Color(200, 200, 200);
             }
         }
 
@@ -518,16 +464,12 @@ namespace CheckersGame
             if (isAnimating)
             {
                 animProgress += animTimer.ElapsedMilliseconds;
-                if (animProgress >= ANIM_DURATION)
-                {
-                    isAnimating = false;
-                    animProgress = ANIM_DURATION;
-                }
+                if (animProgress >= ANIM_DURATION) { isAnimating = false; animProgress = ANIM_DURATION; }
                 animTimer.Restart();
                 return;
             }
 
-            if (!isPvP && currentTurn == BOT_PLAYER && gameOver == -1)
+            if (currentTurn == BOT_PLAYER && gameOver == -1)
             {
                 if (!botThinking)
                 {
@@ -539,18 +481,12 @@ namespace CheckersGame
                         animToX = PAD + botMove.ToX * CELL + CELL / 2;
                         animToY = PAD + botMove.ToY * CELL + CELL / 2;
                         animPieceValue = board.Cells[botMove.FromY, botMove.FromX];
-                        animProgress = 0;
-                        isAnimating = true;
-                        animTimer.Restart();
+                        animProgress = 0; isAnimating = true; animTimer.Restart();
 
                         board.ApplyMove(botMove);
-                        botThinking = true;
-                        botDelay.Restart();
+                        botThinking = true; botDelay.Restart();
                     }
-                    else
-                    {
-                        gameOver = 1;
-                    }
+                    else { gameOver = 1; }
                 }
                 else
                 {
@@ -567,19 +503,110 @@ namespace CheckersGame
             {
                 if (gameState == GameState.Playing)
                 {
-                    string winner = gameOver == 1 ? player1Name : player2Name;
-                    string loser = gameOver == 1 ? player2Name : player1Name;
-
-                    if (!isPvP)
-                    {
-                        if (winner == "Бот") winner = "Бот";
-                        if (loser == "Бот") loser = "Бот";
-                    }
-
-                    rating.RecordGame(winner, loser);
+                    SaveEncryptedResult(gameOver);
                 }
                 gameState = GameState.GameOver;
             }
+        }
+
+        // AES-256 шифрование (вместо DPAPI — не требует дополнительных пакетов)
+        private static byte[] EncryptAes(byte[] data)
+        {
+            using (Aes aes = Aes.Create())
+            {
+                aes.Key = AES_KEY;
+                aes.IV = AES_IV;
+                aes.Mode = CipherMode.CBC;
+                aes.Padding = PaddingMode.PKCS7;
+
+                using (var encryptor = aes.CreateEncryptor())
+                {
+                    return encryptor.TransformFinalBlock(data, 0, data.Length);
+                }
+            }
+        }
+
+        private static byte[] DecryptAes(byte[] data)
+        {
+            using (Aes aes = Aes.Create())
+            {
+                aes.Key = AES_KEY;
+                aes.IV = AES_IV;
+                aes.Mode = CipherMode.CBC;
+                aes.Padding = PaddingMode.PKCS7;
+
+                using (var decryptor = aes.CreateDecryptor())
+                {
+                    return decryptor.TransformFinalBlock(data, 0, data.Length);
+                }
+            }
+        }
+
+        private static void SaveEncryptedResult(int gameOver)
+        {
+            try
+            {
+                string resultText = $"{playerName}|{gameOver}|{movesMade}|{piecesCaptured}|{DateTime.Now:yyyy-MM-dd HH:mm}\n";
+                byte[] data = Encoding.UTF8.GetBytes(resultText);
+                byte[] encrypted = EncryptAes(data);
+
+                string filePath = "scores.dat";
+                if (File.Exists(filePath))
+                {
+                    byte[] existing = File.ReadAllBytes(filePath);
+                    byte[] combined = new byte[existing.Length + encrypted.Length];
+                    System.Buffer.BlockCopy(existing, 0, combined, 0, existing.Length);
+                    System.Buffer.BlockCopy(encrypted, 0, combined, existing.Length, encrypted.Length);
+                    File.WriteAllBytes(filePath, combined);
+                }
+                else
+                {
+                    File.WriteAllBytes(filePath, encrypted);
+                }
+            }
+            catch { }
+        }
+
+        private class GameRecord
+        {
+            public string Name;
+            public int Result;
+            public int Moves;
+            public int Captures;
+        }
+
+        private static List<GameRecord> LoadEncryptedResults()
+        {
+            var records = new List<GameRecord>();
+            try
+            {
+                if (File.Exists("scores.dat"))
+                {
+                    byte[] data = File.ReadAllBytes("scores.dat");
+                    // AES-CBC шифрует блоками по 16 байт. Каждый блок записи = 16 байт IV + данные, выровненные по 16.
+                    // Для простоты: в учебном проекте сохраняем и читаем весь файл целиком.
+                    // Чтобы разделить записи, используем маркер конца строки внутри расшифрованного текста.
+                    byte[] decrypted = DecryptAes(data);
+                    string text = Encoding.UTF8.GetString(decrypted);
+                    foreach (var line in text.Split('\n'))
+                    {
+                        if (string.IsNullOrWhiteSpace(line)) continue;
+                        var parts = line.Split('|');
+                        if (parts.Length >= 4)
+                        {
+                            records.Add(new GameRecord
+                            {
+                                Name = parts[0],
+                                Result = int.Parse(parts[1]),
+                                Moves = int.Parse(parts[2]),
+                                Captures = int.Parse(parts[3])
+                            });
+                        }
+                    }
+                }
+            }
+            catch { }
+            return records;
         }
 
         private static void DrawMenu(RenderWindow window, Font font)
@@ -590,115 +617,194 @@ namespace CheckersGame
             title.FillColor = new Color(255, 200, 50);
             window.Draw(title);
 
-            var themeText = new Text($"Тема: {(currentTheme == Theme.Light ? "Светлая" : "Тёмная")}", font, 22);
-            themeText.Position = new Vector2f(320, 180);
-            themeText.FillColor = new Color(180, 180, 180);
-            window.Draw(themeText);
-
-            var subtitle = new Text("Выбери режим игры", font, 28);
-            subtitle.Position = new Vector2f(320, 240);
-            subtitle.FillColor = new Color(200, 200, 200);
+            var subtitle = new Text("Одиночная игра", font, 24);
+            subtitle.Position = new Vector2f(330, 170);
+            subtitle.FillColor = new Color(180, 180, 180);
             window.Draw(subtitle);
 
             foreach (var button in menuButtons) button.Draw(window);
             window.Display();
         }
 
-        private static void DrawBotSetupScreen(RenderWindow window, Font font)
+        private static void DrawDifficultyScreen(RenderWindow window, Font font)
         {
             window.Clear(new Color(30, 30, 30));
-
-            var title = new Text("Уровень сложности", font, 48);
-            title.Position = new Vector2f(240, 150);
+            var title = new Text("Выбор сложности", font, 48);
+            title.Position = new Vector2f(260, 150);
             title.FillColor = new Color(255, 200, 50);
             window.Draw(title);
 
-            var desc = new Text("Новичок - случайные ходы", font, 20);
-            desc.Position = new Vector2f(250, 220);
-            desc.FillColor = new Color(180, 180, 180);
-            window.Draw(desc);
+            var current = new Text($"Текущая: {botDifficulty}", font, 24);
+            current.Position = new Vector2f(330, 220);
+            current.FillColor = Color.White;
+            window.Draw(current);
 
-            var desc2 = new Text("Средний - эвристика ходов", font, 20);
-            desc2.Position = new Vector2f(250, 250);
-            desc2.FillColor = new Color(180, 180, 180);
-            window.Draw(desc2);
-
-            var desc3 = new Text("Продвинутый - просчёт на ход вперёд", font, 20);
-            desc3.Position = new Vector2f(250, 280);
-            desc3.FillColor = new Color(180, 180, 180);
-            window.Draw(desc3);
-
-            foreach (var button in botDifficultyButtons) button.Draw(window);
+            foreach (var button in difficultyButtons) button.Draw(window);
             window.Display();
         }
 
-        private static void DrawRatingScreen(RenderWindow window, Font font)
+        private static void DrawSettingsScreen(RenderWindow window, Font font)
         {
             window.Clear(new Color(30, 30, 30));
-
-            var title = new Text("ТАБЛИЦА ЛИДЕРОВ", font, 52);
-            title.Position = new Vector2f(230, 120);
+            var title = new Text("Настройки", font, 48);
+            title.Position = new Vector2f(330, 150);
             title.FillColor = new Color(255, 200, 50);
             window.Draw(title);
 
-            var top = rating.GetTop(10);
+            var nameLabel = new Text("Имя игрока:", font, 28);
+            nameLabel.Position = new Vector2f(250, 250);
+            nameLabel.FillColor = Color.White;
+            window.Draw(nameLabel);
 
-            if (top.Count == 0)
+            var nameInput = new RectangleShape(new Vector2f(400, 50));
+            nameInput.Position = new Vector2f(250, 290);
+            nameInput.FillColor = new Color(50, 50, 50);
+            nameInput.OutlineColor = inputMode == 1 ? Color.Yellow : new Color(100, 100, 100);
+            nameInput.OutlineThickness = 2;
+            window.Draw(nameInput);
+
+            var nameText = new Text(inputMode == 1 ? currentInput : playerName, font, 24);
+            nameText.Position = new Vector2f(260, 300);
+            nameText.FillColor = Color.White;
+            window.Draw(nameText);
+
+            var themeLabel = new Text($"Оформление: {(currentTheme == Theme.Light ? "Светлое" : "Тёмное")}", font, 28);
+            themeLabel.Position = new Vector2f(250, 380);
+            themeLabel.FillColor = Color.White;
+            window.Draw(themeLabel);
+
+            var themeBtn = new RectangleShape(new Vector2f(300, 60));
+            themeBtn.Position = new Vector2f(300, 400);
+            themeBtn.FillColor = new Color(60, 60, 60);
+            themeBtn.OutlineColor = new Color(200, 200, 200);
+            themeBtn.OutlineThickness = 2;
+            window.Draw(themeBtn);
+            var themeBtnText = new Text("Сменить тему", font, 24);
+            themeBtnText.Position = new Vector2f(330, 415);
+            themeBtnText.FillColor = Color.White;
+            window.Draw(themeBtnText);
+
+            var saveBtn = new RectangleShape(new Vector2f(300, 60));
+            saveBtn.Position = new Vector2f(300, 500);
+            saveBtn.FillColor = new Color(60, 60, 60);
+            saveBtn.OutlineColor = new Color(200, 200, 200);
+            saveBtn.OutlineThickness = 2;
+            window.Draw(saveBtn);
+            var saveText = new Text("Сохранить", font, 28);
+            saveText.Position = new Vector2f(350, 515);
+            saveText.FillColor = Color.White;
+            window.Draw(saveText);
+
+            var hint = new Text("Кликни на поле - введи имя, Esc - отмена", font, 20);
+            hint.Position = new Vector2f(250, 600);
+            hint.FillColor = new Color(180, 180, 180);
+            window.Draw(hint);
+
+            window.Display();
+        }
+
+        private static void DrawAboutScreen(RenderWindow window, Font font)
+        {
+            window.Clear(new Color(30, 30, 30));
+            var title = new Text("О создателях", font, 48);
+            title.Position = new Vector2f(300, 200);
+            title.FillColor = new Color(255, 200, 50);
+            window.Draw(title);
+
+            var p1 = new Text("Руководитель: 2025-4-05-zah", font, 32);
+            p1.Position = new Vector2f(250, 300);
+            p1.FillColor = Color.White;
+            window.Draw(p1);
+
+            var p2 = new Text("Разработчик: 2025-4-03-gol", font, 32);
+            p2.Position = new Vector2f(250, 360);
+            p2.FillColor = Color.White;
+            window.Draw(p2);
+
+            var backBtn = new RectangleShape(new Vector2f(300, 60));
+            backBtn.Position = new Vector2f(300, 600);
+            backBtn.FillColor = new Color(60, 60, 60);
+            backBtn.OutlineColor = new Color(200, 200, 200);
+            backBtn.OutlineThickness = 2;
+            window.Draw(backBtn);
+            var backText = new Text("Назад", font, 28);
+            backText.Position = new Vector2f(380, 615);
+            backText.FillColor = Color.White;
+            window.Draw(backText);
+
+            window.Display();
+        }
+
+        private static void DrawExitConfirm(RenderWindow window, Font font)
+        {
+            var overlay = new RectangleShape(new Vector2f(900, 900));
+            overlay.FillColor = new Color(0, 0, 0, 200);
+            window.Draw(overlay);
+
+            var text = new Text("Хотите выйти из игры?", font, 40);
+            text.Position = new Vector2f(230, 350);
+            text.FillColor = Color.White;
+            window.Draw(text);
+
+            var yesBtn = new RectangleShape(new Vector2f(140, 60));
+            yesBtn.Position = new Vector2f(300, 450);
+            yesBtn.FillColor = new Color(60, 60, 60);
+            yesBtn.OutlineColor = new Color(200, 200, 200);
+            yesBtn.OutlineThickness = 2;
+            window.Draw(yesBtn);
+            var yesText = new Text("Да", font, 28);
+            yesText.Position = new Vector2f(345, 465);
+            yesText.FillColor = Color.White;
+            window.Draw(yesText);
+
+            var noBtn = new RectangleShape(new Vector2f(140, 60));
+            noBtn.Position = new Vector2f(460, 450);
+            noBtn.FillColor = new Color(60, 60, 60);
+            noBtn.OutlineColor = new Color(200, 200, 200);
+            noBtn.OutlineThickness = 2;
+            window.Draw(noBtn);
+            var noText = new Text("Нет", font, 28);
+            noText.Position = new Vector2f(500, 465);
+            noText.FillColor = Color.White;
+            window.Draw(noText);
+
+            window.Display();
+        }
+
+        private static void DrawStatsScreen(RenderWindow window, Font font)
+        {
+            window.Clear(new Color(30, 30, 30));
+            var title = new Text("СТАТИСТИКА", font, 52);
+            title.Position = new Vector2f(280, 120);
+            title.FillColor = new Color(255, 200, 50);
+            window.Draw(title);
+
+            var records = LoadEncryptedResults();
+
+            if (records.Count == 0)
             {
                 var empty = new Text("Пока нет сыгранных партий", font, 28);
-                empty.Position = new Vector2f(280, 300);
+                empty.Position = new Vector2f(260, 300);
                 empty.FillColor = new Color(180, 180, 180);
                 window.Draw(empty);
             }
             else
             {
-                float colName = 220;
-                float colWins = 480;
-                float colLosses = 640;
+                float colName = 150, colRes = 400, colMoves = 550, colCap = 700;
+                var hName = new Text("Игрок", font, 24); hName.Position = new Vector2f(colName, 220); hName.FillColor = Color.White; window.Draw(hName);
+                var hRes = new Text("Результат", font, 24); hRes.Position = new Vector2f(colRes, 220); hRes.FillColor = Color.White; window.Draw(hRes);
+                var hMoves = new Text("Ходы", font, 24); hMoves.Position = new Vector2f(colMoves, 220); hMoves.FillColor = Color.White; window.Draw(hMoves);
+                var hCap = new Text("Взятия", font, 24); hCap.Position = new Vector2f(colCap, 220); hCap.FillColor = Color.White; window.Draw(hCap);
 
-                var hName = new Text("Игрок", font, 26);
-                hName.Position = new Vector2f(colName, 220);
-                hName.FillColor = Color.White;
-                window.Draw(hName);
-
-                var hWins = new Text("Победы", font, 26);
-                hWins.Position = new Vector2f(colWins, 220);
-                hWins.FillColor = Color.White;
-                window.Draw(hWins);
-
-                var hLosses = new Text("Поражения", font, 26);
-                hLosses.Position = new Vector2f(colLosses, 220);
-                hLosses.FillColor = Color.White;
-                window.Draw(hLosses);
-
-                var line = new RectangleShape(new Vector2f(560, 2));
-                line.Position = new Vector2f(colName, 258);
-                line.FillColor = new Color(255, 200, 50);
-                window.Draw(line);
-
-                float y = 275;
-                int rank = 1;
-                foreach (var (name, wins, losses) in top)
+                float y = 260;
+                foreach (var rec in records)
                 {
-                    Color rowColor = rank == 1 ? new Color(255, 215, 0) : Color.White;
-
-                    var rowName = new Text($"{rank}. {name}", font, 24);
-                    rowName.Position = new Vector2f(colName, y);
-                    rowName.FillColor = rowColor;
-                    window.Draw(rowName);
-
-                    var rowWins = new Text(wins.ToString(), font, 24);
-                    rowWins.Position = new Vector2f(colWins, y);
-                    rowWins.FillColor = rowColor;
-                    window.Draw(rowWins);
-
-                    var rowLosses = new Text(losses.ToString(), font, 24);
-                    rowLosses.Position = new Vector2f(colLosses, y);
-                    rowLosses.FillColor = rowColor;
-                    window.Draw(rowLosses);
-
+                    var rName = new Text(rec.Name, font, 22); rName.Position = new Vector2f(colName, y); rName.FillColor = Color.White; window.Draw(rName);
+                    var rRes = new Text(rec.Result == 1 ? "Победа" : "Поражение", font, 22);
+                    rRes.Position = new Vector2f(colRes, y); rRes.FillColor = rec.Result == 1 ? new Color(100, 255, 100) : new Color(255, 100, 100); window.Draw(rRes);
+                    var rMoves = new Text(rec.Moves.ToString(), font, 22); rMoves.Position = new Vector2f(colMoves, y); rMoves.FillColor = Color.White; window.Draw(rMoves);
+                    var rCap = new Text(rec.Captures.ToString(), font, 22); rCap.Position = new Vector2f(colCap, y); rCap.FillColor = Color.White; window.Draw(rCap);
                     y += 40;
-                    rank++;
                 }
             }
 
@@ -708,67 +814,10 @@ namespace CheckersGame
             backBtn.OutlineColor = new Color(200, 200, 200);
             backBtn.OutlineThickness = 2;
             window.Draw(backBtn);
-
-            var backText = new Text("Назад в меню", font, 28);
-            backText.Position = new Vector2f(340, 715);
+            var backText = new Text("Назад", font, 28);
+            backText.Position = new Vector2f(380, 715);
             backText.FillColor = Color.White;
             window.Draw(backText);
-
-            window.Display();
-        }
-
-        private static void DrawSetupScreen(RenderWindow window, Font font)
-        {
-            window.Clear(new Color(30, 30, 30));
-            var title = new Text("Введите имена игроков", font, 48);
-            title.Position = new Vector2f(220, 150);
-            title.FillColor = Color.White;
-            window.Draw(title);
-
-            var p1Label = new Text("Игрок 1 (Чёрные):", font, 28);
-            p1Label.Position = new Vector2f(250, 250);
-            p1Label.FillColor = Color.White;
-            window.Draw(p1Label);
-            var p1Input = new RectangleShape(new Vector2f(400, 50));
-            p1Input.Position = new Vector2f(250, 290);
-            p1Input.FillColor = new Color(50, 50, 50);
-            p1Input.OutlineColor = inputMode == 1 ? Color.Yellow : new Color(100, 100, 100);
-            p1Input.OutlineThickness = 2;
-            window.Draw(p1Input);
-            var p1Text = new Text(inputMode == 1 ? currentInput : player1Name, font, 24);
-            p1Text.Position = new Vector2f(260, 300);
-            p1Text.FillColor = Color.White;
-            window.Draw(p1Text);
-
-            var p2Label = new Text("Игрок 2 (Красные):", font, 28);
-            p2Label.Position = new Vector2f(250, 370);
-            p2Label.FillColor = Color.White;
-            window.Draw(p2Label);
-            var p2Input = new RectangleShape(new Vector2f(400, 50));
-            p2Input.Position = new Vector2f(250, 410);
-            p2Input.FillColor = new Color(50, 50, 50);
-            p2Input.OutlineColor = inputMode == 2 ? Color.Yellow : new Color(100, 100, 100);
-            p2Input.OutlineThickness = 2;
-            window.Draw(p2Input);
-            var p2Text = new Text(inputMode == 2 ? currentInput : player2Name, font, 24);
-            p2Text.Position = new Vector2f(260, 420);
-            p2Text.FillColor = Color.White;
-            window.Draw(p2Text);
-
-            var startBtn = new RectangleShape(new Vector2f(300, 60));
-            startBtn.Position = new Vector2f(300, 500);
-            startBtn.FillColor = new Color(60, 60, 60);
-            startBtn.OutlineColor = new Color(200, 200, 200);
-            startBtn.OutlineThickness = 2;
-            window.Draw(startBtn);
-            var startText = new Text("Начать игру", font, 28);
-            startText.Position = new Vector2f(340, 515);
-            startText.FillColor = Color.White;
-            window.Draw(startText);
-            var hint = new Text("Кликни на поле - введи имя, Enter - следующее поле", font, 20);
-            hint.Position = new Vector2f(250, 600);
-            hint.FillColor = new Color(180, 180, 180);
-            window.Draw(hint);
 
             window.Display();
         }
@@ -817,8 +866,7 @@ namespace CheckersGame
             bool mustCapture = allMoves.Exists(m => m.IsCapture);
             if (mustCapture)
             {
-                var captureCells = allMoves.Where(m => m.IsCapture)
-                                           .Select(m => (m.FromX, m.FromY)).Distinct();
+                var captureCells = allMoves.Where(m => m.IsCapture).Select(m => (m.FromX, m.FromY)).Distinct();
                 foreach (var (fx, fy) in captureCells)
                 {
                     var hl = new RectangleShape(new Vector2f(CELL, CELL));
@@ -855,14 +903,12 @@ namespace CheckersGame
                     float pieceRadius = CELL * 0.4f;
 
                     var shadow = new CircleShape(pieceRadius);
-                    shadow.Position = new Vector2f(PAD + x * CELL + (CELL - pieceRadius * 2) / 2 + 4,
-                                                   PAD + y * CELL + (CELL - pieceRadius * 2) / 2 + 6);
+                    shadow.Position = new Vector2f(PAD + x * CELL + (CELL - pieceRadius * 2) / 2 + 4, PAD + y * CELL + (CELL - pieceRadius * 2) / 2 + 6);
                     shadow.FillColor = new Color(0, 0, 0, 70);
                     window.Draw(shadow);
 
                     var piece = new CircleShape(pieceRadius);
-                    piece.Position = new Vector2f(PAD + x * CELL + (CELL - pieceRadius * 2) / 2,
-                                                  PAD + y * CELL + (CELL - pieceRadius * 2) / 2);
+                    piece.Position = new Vector2f(PAD + x * CELL + (CELL - pieceRadius * 2) / 2, PAD + y * CELL + (CELL - pieceRadius * 2) / 2);
                     piece.FillColor = Board.ColorOf(v) == 1 ? Color.Black : new Color(200, 0, 0);
                     piece.OutlineColor = Color.White;
                     piece.OutlineThickness = 2;
@@ -870,11 +916,7 @@ namespace CheckersGame
 
                     if (Board.IsKing(v))
                     {
-                        DrawCrown(window,
-                                  piece.Position.X + pieceRadius,
-                                  piece.Position.Y + pieceRadius,
-                                  CELL * 0.16f,
-                                  new Color(255, 215, 0));
+                        DrawCrown(window, piece.Position.X + pieceRadius, piece.Position.Y + pieceRadius, CELL * 0.16f, new Color(255, 215, 0));
                     }
                 }
 
@@ -898,92 +940,57 @@ namespace CheckersGame
                 window.Draw(piece);
             }
 
-            // Имя хода (слева вверху)
-            string turnInfo = currentTurn == 1 ? $"Ход: {player1Name} (Чёрные)" : $"Ход: {player2Name} (Красные)";
+            string turnInfo = currentTurn == 1 ? $"Ход: {playerName}" : "Ход: Бот";
             var nameText = new Text(turnInfo, font, 22);
             nameText.Position = new Vector2f(10, 10);
             nameText.FillColor = currentTurn == 1 ? Color.White : new Color(255, 180, 180);
             window.Draw(nameText);
 
-            // Таймер (справа вверху, чуть левее, чтобы не мешать кнопке выхода)
             var timeText = new Text(FormatTime(timer.Elapsed), font, 22);
             timeText.Position = new Vector2f(700, 10);
             timeText.FillColor = Color.White;
             window.Draw(timeText);
 
-            // Кнопка "Выйти" в правом верхнем углу (x: 800-890, y: 8-42)
+            int blackCount = board.CountPieces(1);
+            int redCount = board.CountPieces(2);
+            string blackStr = $"Чёрные: {blackCount}";
+            string redStr = $"Красные: {redCount}";
+            var bText = new Text(blackStr, font, 22);
+            var rText = new Text(redStr, font, 22);
+            float gap = 30;
+            float totalW = bText.GetLocalBounds().Width + gap + rText.GetLocalBounds().Width;
+            float startX = (900 - totalW) / 2;
+            bText.Position = new Vector2f(startX, 25); bText.FillColor = Color.White; window.Draw(bText);
+            rText.Position = new Vector2f(startX + bText.GetLocalBounds().Width + gap, 25); rText.FillColor = new Color(220, 60, 60); window.Draw(rText);
+
             var exitBtn = new RectangleShape(new Vector2f(90, 34));
             exitBtn.Position = new Vector2f(800, 8);
             exitBtn.FillColor = new Color(60, 60, 60);
             exitBtn.OutlineColor = new Color(200, 200, 200);
             exitBtn.OutlineThickness = 1;
             window.Draw(exitBtn);
-
             var exitText = new Text("Выйти", font, 20);
             exitText.Position = new Vector2f(816, 12);
             exitText.FillColor = Color.White;
             window.Draw(exitText);
-
-            // Счётчик шашек — по центру сверху, с цветами
-            int blackCount = board.CountPieces(1);
-            int redCount = board.CountPieces(2);
-
-            string blackStr = $"Чёрные: {blackCount}";
-            string redStr = $"Красные: {redCount}";
-
-            var blackText = new Text(blackStr, font, 22);
-            var redText = new Text(redStr, font, 22);
-
-            float gap = 30;
-            float totalWidth = blackText.GetLocalBounds().Width + gap + redText.GetLocalBounds().Width;
-            float startX = (900 - totalWidth) / 2;
-
-            blackText.Position = new Vector2f(startX, 25);
-            blackText.FillColor = Color.White;
-            window.Draw(blackText);
-
-            redText.Position = new Vector2f(startX + blackText.GetLocalBounds().Width + gap, 25);
-            redText.FillColor = new Color(220, 60, 60);
-            window.Draw(redText);
 
             window.Display();
         }
 
         private static void DrawCrown(RenderWindow window, float cx, float cy, float s, Color color)
         {
-            float baseW = s * 1.6f;
-            float baseH = s * 0.4f;
-            float baseX = cx - baseW / 2;
-            float baseY = cy + s * 0.2f;
-
+            float baseW = s * 1.6f; float baseH = s * 0.4f; float baseX = cx - baseW / 2; float baseY = cy + s * 0.2f;
             var rect = new RectangleShape(new Vector2f(baseW, baseH));
-            rect.Position = new Vector2f(baseX, baseY);
-            rect.FillColor = color;
-            rect.OutlineColor = new Color(120, 80, 0);
-            rect.OutlineThickness = 1;
+            rect.Position = new Vector2f(baseX, baseY); rect.FillColor = color; rect.OutlineColor = new Color(120, 80, 0); rect.OutlineThickness = 1;
             window.Draw(rect);
-
-            float toothW = baseW / 3;
-            float toothH = s * 0.9f;
+            float toothW = baseW / 3; float toothH = s * 0.9f;
             for (int i = 0; i < 3; i++)
             {
                 float tx = baseX + i * toothW;
                 var tooth = new ConvexShape(3);
-                tooth.SetPoint(0, new Vector2f(tx, baseY));
-                tooth.SetPoint(1, new Vector2f(tx + toothW, baseY));
-                tooth.SetPoint(2, new Vector2f(tx + toothW / 2, baseY - toothH));
-                tooth.FillColor = color;
-                tooth.OutlineColor = new Color(120, 80, 0);
-                tooth.OutlineThickness = 1;
+                tooth.SetPoint(0, new Vector2f(tx, baseY)); tooth.SetPoint(1, new Vector2f(tx + toothW, baseY)); tooth.SetPoint(2, new Vector2f(tx + toothW / 2, baseY - toothH));
+                tooth.FillColor = color; tooth.OutlineColor = new Color(120, 80, 0); tooth.OutlineThickness = 1;
                 window.Draw(tooth);
-
-                float pearlR = toothW * 0.22f;
-                var pearl = new CircleShape(pearlR);
-                pearl.Position = new Vector2f(tx + toothW / 2 - pearlR, baseY - toothH - pearlR);
-                pearl.FillColor = color;
-                pearl.OutlineColor = new Color(120, 80, 0);
-                pearl.OutlineThickness = 1;
-                window.Draw(pearl);
             }
         }
 
@@ -993,37 +1000,19 @@ namespace CheckersGame
             overlay.FillColor = new Color(0, 0, 0, 180);
             window.Draw(overlay);
             var pauseText = new Text("ПАУЗА", font, 72);
-            pauseText.Position = new Vector2f(320, 300);
+            pauseText.Position = new Vector2f(320, 250);
             pauseText.FillColor = Color.White;
             window.Draw(pauseText);
-            var continueBtn = new RectangleShape(new Vector2f(300, 60));
-            continueBtn.Position = new Vector2f(300, 450);
-            continueBtn.FillColor = new Color(60, 60, 60);
-            continueBtn.OutlineColor = new Color(200, 200, 200);
-            continueBtn.OutlineThickness = 2;
-            window.Draw(continueBtn);
-            var continueText = new Text("Продолжить", font, 28);
-            continueText.Position = new Vector2f(340, 465);
-            continueText.FillColor = Color.White;
-            window.Draw(continueText);
 
-            // Кнопка "Выйти в меню" в паузе
-            var exitPauseBtn = new RectangleShape(new Vector2f(300, 60));
-            exitPauseBtn.Position = new Vector2f(300, 540);
-            exitPauseBtn.FillColor = new Color(60, 60, 60);
-            exitPauseBtn.OutlineColor = new Color(200, 200, 200);
-            exitPauseBtn.OutlineThickness = 2;
-            window.Draw(exitPauseBtn);
+            var btn1 = new RectangleShape(new Vector2f(300, 60)); btn1.Position = new Vector2f(300, 350); btn1.FillColor = new Color(60, 60, 60); btn1.OutlineColor = new Color(200, 200, 200); btn1.OutlineThickness = 2; window.Draw(btn1);
+            var txt1 = new Text("Возобновить", font, 28); txt1.Position = new Vector2f(330, 365); txt1.FillColor = Color.White; window.Draw(txt1);
 
-            var exitPauseText = new Text("Выйти в меню", font, 28);
-            exitPauseText.Position = new Vector2f(340, 555);
-            exitPauseText.FillColor = Color.White;
-            window.Draw(exitPauseText);
+            var btn2 = new RectangleShape(new Vector2f(300, 60)); btn2.Position = new Vector2f(300, 430); btn2.FillColor = new Color(60, 60, 60); btn2.OutlineColor = new Color(200, 200, 200); btn2.OutlineThickness = 2; window.Draw(btn2);
+            var txt2 = new Text("Рестарт", font, 28); txt2.Position = new Vector2f(360, 445); txt2.FillColor = Color.White; window.Draw(txt2);
 
-            var hint = new Text("Или нажми Esc", font, 20);
-            hint.Position = new Vector2f(370, 630);
-            hint.FillColor = new Color(180, 180, 180);
-            window.Draw(hint);
+            var btn3 = new RectangleShape(new Vector2f(300, 60)); btn3.Position = new Vector2f(300, 510); btn3.FillColor = new Color(60, 60, 60); btn3.OutlineColor = new Color(200, 200, 200); btn3.OutlineThickness = 2; window.Draw(btn3);
+            var txt3 = new Text("Выйти в меню", font, 28); txt3.Position = new Vector2f(330, 525); txt3.FillColor = Color.White; window.Draw(txt3);
+
             window.Display();
         }
 
@@ -1032,25 +1021,27 @@ namespace CheckersGame
             var overlay = new RectangleShape(new Vector2f(900, 900));
             overlay.FillColor = new Color(0, 0, 0, 200);
             window.Draw(overlay);
-            string winner = gameOver == 1 ? $"{player1Name} ПОБЕДИЛ!" : $"{player2Name} ПОБЕДИЛ!";
-            var goText = new Text(winner, font, 56);
-            goText.Position = new Vector2f(220, 350);
-            goText.FillColor = new Color(255, 200, 50);
+
+            string resultText = gameOver == 1 ? "ПОБЕДА!" : "ПОРАЖЕНИЕ";
+            var goText = new Text(resultText, font, 64);
+            goText.Position = new Vector2f(300, 250);
+            goText.FillColor = gameOver == 1 ? new Color(100, 255, 100) : new Color(255, 100, 100);
             window.Draw(goText);
-            var menuBtn = new RectangleShape(new Vector2f(300, 60));
-            menuBtn.Position = new Vector2f(300, 500);
-            menuBtn.FillColor = new Color(60, 60, 60);
-            menuBtn.OutlineColor = new Color(200, 200, 200);
-            menuBtn.OutlineThickness = 2;
-            window.Draw(menuBtn);
-            var menuText = new Text("В меню", font, 28);
-            menuText.Position = new Vector2f(370, 515);
-            menuText.FillColor = Color.White;
-            window.Draw(menuText);
+
+            var statsText = new Text($"Ходов: {movesMade}  |  Взятий: {piecesCaptured}", font, 32);
+            statsText.Position = new Vector2f(250, 350);
+            statsText.FillColor = Color.White;
+            window.Draw(statsText);
+
+            var btn1 = new RectangleShape(new Vector2f(140, 60)); btn1.Position = new Vector2f(300, 500); btn1.FillColor = new Color(60, 60, 60); btn1.OutlineColor = new Color(200, 200, 200); btn1.OutlineThickness = 2; window.Draw(btn1);
+            var txt1 = new Text("Выход", font, 28); txt1.Position = new Vector2f(320, 515); txt1.FillColor = Color.White; window.Draw(txt1);
+
+            var btn2 = new RectangleShape(new Vector2f(140, 60)); btn2.Position = new Vector2f(460, 500); btn2.FillColor = new Color(60, 60, 60); btn2.OutlineColor = new Color(200, 200, 200); btn2.OutlineThickness = 2; window.Draw(btn2);
+            var txt2 = new Text("Рестарт", font, 28); txt2.Position = new Vector2f(480, 515); txt2.FillColor = Color.White; window.Draw(txt2);
+
             window.Display();
         }
 
-        private static string FormatTime(TimeSpan t) =>
-            $"{(int)t.TotalMinutes:00}:{t.Seconds:00}";
+        private static string FormatTime(TimeSpan t) => $"{(int)t.TotalMinutes:00}:{t.Seconds:00}";
     }
 }
