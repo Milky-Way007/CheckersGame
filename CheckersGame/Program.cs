@@ -14,6 +14,7 @@ namespace CheckersGame
     public enum GameState
     {
         Menu,
+        ModeSelect,
         Difficulty,
         Settings,
         About,
@@ -73,16 +74,20 @@ namespace CheckersGame
         const int BOT_PLAYER = 2;
         const float ANIM_DURATION = 400;
 
-        // Ключ AES-256: ровно 32 байта. IV: ровно 16 байт.
+        // AES-256: ключ ровно 32 байта, IV ровно 16 байт
         static readonly byte[] AES_KEY = Encoding.UTF8.GetBytes("CheckersGameAES256KeyForScores!!");
         static readonly byte[] AES_IV = Encoding.UTF8.GetBytes("CheckersIV2026!!");
 
         static List<MenuButton> menuButtons = new List<MenuButton>();
         static List<MenuButton> difficultyButtons = new List<MenuButton>();
+        static List<MenuButton> modeButtons = new List<MenuButton>();
 
-        static string playerName = "Игрок";
+        static string playerName = "Игрок 1";
+        static string player2Name = "Игрок 2";
         static string currentInput = "";
-        static int inputMode = 0;
+        static int inputMode = 0;      // 0 - нет ввода, 1 - поле имени 1, 2 - поле имени 2
+        static bool isTwoPlayer = false;
+        static bool startAfterSettings = false;   // ← ПРАВКА 1: после настроек сразу старт партии
 
         static bool botThinking = false;
         static Stopwatch botDelay = new Stopwatch();
@@ -115,7 +120,6 @@ namespace CheckersGame
             var window = new RenderWindow(new VideoMode(900, 900), "English Checkers", Styles.Close);
             window.Closed += (s, e) => window.Close();
             window.SetFramerateLimit(60);
-
             window.SetView(new View(new FloatRect(0, 0, 900, 900)));
 
             Font font = new Font("assets/Roboto-Regular.ttf");
@@ -143,15 +147,20 @@ namespace CheckersGame
             difficultyButtons.Add(new MenuButton(300, 460, 300, 60, "Продвинутый", "diff_hard", font));
             difficultyButtons.Add(new MenuButton(300, 540, 300, 60, "Назад", "diff_back", font));
 
+            // Кнопки экрана выбора режима (увеличенные)
+            modeButtons.Clear();
+            modeButtons.Add(new MenuButton(275, 280, 350, 70, "1 игрок (против бота)", "mode_1player", font));
+            modeButtons.Add(new MenuButton(275, 370, 350, 70, "2 игрока (кооператив)", "mode_2player", font));
+            modeButtons.Add(new MenuButton(275, 460, 350, 70, "Назад", "mode_back", font));
+
             window.TextEntered += (s, e) =>
             {
-                if (gameState == GameState.Settings && inputMode == 1)
+                if (gameState == GameState.Settings && inputMode > 0)
                 {
                     char c = e.Unicode[0];
                     if (char.IsLetterOrDigit(c) || c == ' ' || c == '_' || c == '-')
                     {
-                        if (currentInput.Length < 20)
-                            currentInput += c;
+                        if (currentInput.Length < 20) currentInput += c;
                     }
                 }
             };
@@ -168,42 +177,42 @@ namespace CheckersGame
                     {
                         if (button.IsHovered(mousePos))
                         {
-                            if (button.Action == "start")
-                            {
-                                movesMade = 0;
-                                piecesCaptured = 0;
-                                board.SetupBoard();
-                                currentTurn = 1;
-                                selectedX = selectedY = -1;
-                                validMoves.Clear();
-                                gameOver = -1;
-                                botThinking = false;
-                                isAnimating = false;
-                                timer.Restart();
-                                gameState = GameState.Playing;
-                            }
-                            else if (button.Action == "difficulty")
-                            {
-                                gameState = GameState.Difficulty;
-                            }
+                            if (button.Action == "start") gameState = GameState.ModeSelect;
+                            else if (button.Action == "difficulty") gameState = GameState.Difficulty;
                             else if (button.Action == "settings")
                             {
                                 inputMode = 1;
                                 currentInput = playerName;
                                 gameState = GameState.Settings;
                             }
-                            else if (button.Action == "stats")
+                            else if (button.Action == "stats") gameState = GameState.Stats;
+                            else if (button.Action == "about") gameState = GameState.About;
+                            else if (button.Action == "exit") gameState = GameState.ExitConfirm;
+                            break;
+                        }
+                    }
+                }
+                else if (gameState == GameState.ModeSelect)
+                {
+                    foreach (var button in modeButtons)
+                    {
+                        if (button.IsHovered(mousePos))
+                        {
+                            if (button.Action == "mode_1player")
                             {
-                                gameState = GameState.Stats;
+                                isTwoPlayer = false;
+                                StartGame(board, ref currentTurn, ref selectedX, ref selectedY, ref validMoves, ref gameOver, ref timer);
+                                gameState = GameState.Playing;
                             }
-                            else if (button.Action == "about")
+                            else if (button.Action == "mode_2player")
                             {
-                                gameState = GameState.About;
+                                isTwoPlayer = true;
+                                startAfterSettings = true;   // ← ПРАВКА 2: после сохранения — в игру
+                                inputMode = 1;
+                                currentInput = playerName;
+                                gameState = GameState.Settings;
                             }
-                            else if (button.Action == "exit")
-                            {
-                                gameState = GameState.ExitConfirm;
-                            }
+                            else if (button.Action == "mode_back") gameState = GameState.Menu;
                             break;
                         }
                     }
@@ -224,63 +233,74 @@ namespace CheckersGame
                 }
                 else if (gameState == GameState.Settings)
                 {
-                    if (mousePos.X >= 250 && mousePos.X <= 650 && mousePos.Y >= 290 && mousePos.Y <= 340)
+                    // Поле имени 1 (x:250-650, y:200-250)
+                    if (mousePos.X >= 250 && mousePos.X <= 650 && mousePos.Y >= 200 && mousePos.Y <= 250)
                     {
+                        if (inputMode == 2) player2Name = currentInput.Length > 0 ? currentInput : "Игрок 2";
                         inputMode = 1;
                         currentInput = playerName;
                     }
-                    else if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 400 && mousePos.Y <= 460)
+                    // Поле имени 2 (x:250-650, y:320-370) — только в режиме 2 игроков
+                    else if (isTwoPlayer && mousePos.X >= 250 && mousePos.X <= 650 && mousePos.Y >= 320 && mousePos.Y <= 370)
+                    {
+                        if (inputMode == 1) playerName = currentInput.Length > 0 ? currentInput : "Игрок 1";
+                        inputMode = 2;
+                        currentInput = player2Name;
+                    }
+                    // Кнопка смены темы (x:300-600, y:440-500)
+                    else if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 440 && mousePos.Y <= 500)
                     {
                         currentTheme = (currentTheme == Theme.Light) ? Theme.Dark : Theme.Light;
                         ApplyTheme();
                     }
-                    else if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 500 && mousePos.Y <= 560)
+                    // Кнопка Сохранить (x:300-600, y:520-580)
+                    else if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 520 && mousePos.Y <= 580)
                     {
-                        playerName = currentInput.Length > 0 ? currentInput : "Игрок";
+                        if (inputMode == 1) playerName = currentInput.Length > 0 ? currentInput : "Игрок 1";
+                        else if (inputMode == 2) player2Name = currentInput.Length > 0 ? currentInput : "Игрок 2";
                         SaveTheme();
                         inputMode = 0;
-                        gameState = GameState.Menu;
+
+                        // ← ПРАВКА 3: кооп-режим — сразу старт партии, иначе возврат в меню
+                        if (startAfterSettings)
+                        {
+                            startAfterSettings = false;
+                            StartGame(board, ref currentTurn, ref selectedX, ref selectedY, ref validMoves, ref gameOver, ref timer);
+                            gameState = GameState.Playing;
+                        }
+                        else
+                        {
+                            gameState = GameState.Menu;
+                        }
                     }
                 }
                 else if (gameState == GameState.ExitConfirm)
                 {
-                    if (mousePos.X >= 300 && mousePos.X <= 440 && mousePos.Y >= 450 && mousePos.Y <= 510)
-                    {
-                        window.Close();
-                    }
-                    else if (mousePos.X >= 460 && mousePos.X <= 600 && mousePos.Y >= 450 && mousePos.Y <= 510)
-                    {
-                        gameState = GameState.Menu;
-                    }
+                    if (mousePos.X >= 300 && mousePos.X <= 440 && mousePos.Y >= 450 && mousePos.Y <= 510) window.Close();
+                    else if (mousePos.X >= 460 && mousePos.X <= 600 && mousePos.Y >= 450 && mousePos.Y <= 510) gameState = GameState.Menu;
                 }
                 else if (gameState == GameState.Stats)
                 {
-                    if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 700 && mousePos.Y <= 760)
-                    {
-                        gameState = GameState.Menu;
-                    }
+                    if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 700 && mousePos.Y <= 760) gameState = GameState.Menu;
                 }
                 else if (gameState == GameState.About)
                 {
-                    if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 600 && mousePos.Y <= 660)
-                    {
-                        gameState = GameState.Menu;
-                    }
+                    if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 600 && mousePos.Y <= 660) gameState = GameState.Menu;
                 }
                 else if (gameState == GameState.Playing)
                 {
                     if (mousePos.X >= 800 && mousePos.X <= 890 && mousePos.Y >= 8 && mousePos.Y <= 42)
                     {
-                        isAnimating = false;
-                        botThinking = false;
-                        selectedX = selectedY = -1;
-                        validMoves.Clear();
+                        isAnimating = false; botThinking = false;
+                        selectedX = selectedY = -1; validMoves.Clear();
                         gameState = GameState.Menu;
                         return;
                     }
 
                     if (gameOver != -1) return;
-                    if (currentTurn != 1 || botThinking || isAnimating) return;
+                    // В одиночном режиме ходит только currentTurn==1; в коопе — оба по очереди
+                    if (!isTwoPlayer && currentTurn != 1) return;
+                    if (botThinking || isAnimating) return;
 
                     if (mp.X < PAD || mp.X >= PAD + 8 * CELL || mp.Y < PAD || mp.Y >= PAD + 8 * CELL) return;
 
@@ -304,14 +324,12 @@ namespace CheckersGame
 
                             if (canContinueCapture)
                             {
-                                selectedX = move.ToX;
-                                selectedY = move.ToY;
+                                selectedX = move.ToX; selectedY = move.ToY;
                                 validMoves = nextMoves.FindAll(m => m.IsCapture);
                             }
                             else
                             {
-                                selectedX = selectedY = -1;
-                                validMoves.Clear();
+                                selectedX = selectedY = -1; validMoves.Clear();
                                 currentTurn = 3 - currentTurn;
                                 gameOver = board.CheckGameOver(currentTurn);
                             }
@@ -324,32 +342,19 @@ namespace CheckersGame
                         if (mustCapture)
                         {
                             var captureMoves = allMoves.FindAll(m => m.IsCapture && m.FromX == gx && m.FromY == gy);
-                            if (captureMoves.Count > 0)
-                            {
-                                selectedX = gx; selectedY = gy;
-                                validMoves = captureMoves;
-                            }
+                            if (captureMoves.Count > 0) { selectedX = gx; selectedY = gy; validMoves = captureMoves; }
                             else { selectedX = selectedY = -1; validMoves.Clear(); }
                         }
-                        else
-                        {
-                            selectedX = gx; selectedY = gy;
-                            validMoves = board.GetValidMoves(gx, gy, currentTurn);
-                        }
+                        else { selectedX = gx; selectedY = gy; validMoves = board.GetValidMoves(gx, gy, currentTurn); }
                     }
                     else { selectedX = selectedY = -1; validMoves.Clear(); }
                 }
                 else if (gameState == GameState.Paused)
                 {
-                    if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 350 && mousePos.Y <= 410)
-                        gameState = GameState.Playing;
+                    if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 350 && mousePos.Y <= 410) gameState = GameState.Playing;
                     else if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 430 && mousePos.Y <= 490)
                     {
-                        movesMade = 0; piecesCaptured = 0;
-                        board.SetupBoard(); currentTurn = 1; gameOver = -1;
-                        botThinking = false; isAnimating = false;
-                        selectedX = selectedY = -1; validMoves.Clear();
-                        timer.Restart();
+                        StartGame(board, ref currentTurn, ref selectedX, ref selectedY, ref validMoves, ref gameOver, ref timer);
                         gameState = GameState.Playing;
                     }
                     else if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 510 && mousePos.Y <= 570)
@@ -361,15 +366,10 @@ namespace CheckersGame
                 }
                 else if (gameState == GameState.GameOver)
                 {
-                    if (mousePos.X >= 300 && mousePos.X <= 440 && mousePos.Y >= 500 && mousePos.Y <= 560)
-                        gameState = GameState.Menu;
+                    if (mousePos.X >= 300 && mousePos.X <= 440 && mousePos.Y >= 500 && mousePos.Y <= 560) gameState = GameState.Menu;
                     else if (mousePos.X >= 460 && mousePos.X <= 600 && mousePos.Y >= 500 && mousePos.Y <= 560)
                     {
-                        movesMade = 0; piecesCaptured = 0;
-                        board.SetupBoard(); currentTurn = 1; gameOver = -1;
-                        botThinking = false; isAnimating = false;
-                        selectedX = selectedY = -1; validMoves.Clear();
-                        timer.Restart();
+                        StartGame(board, ref currentTurn, ref selectedX, ref selectedY, ref validMoves, ref gameOver, ref timer);
                         gameState = GameState.Playing;
                     }
                 }
@@ -377,13 +377,14 @@ namespace CheckersGame
 
             window.KeyPressed += (s, e) =>
             {
-                if (gameState == GameState.Settings && inputMode == 1)
+                if (gameState == GameState.Settings && inputMode > 0)
                 {
                     if (e.Code == Keyboard.Key.BackSpace && currentInput.Length > 0)
                         currentInput = currentInput.Substring(0, currentInput.Length - 1);
                     else if (e.Code == Keyboard.Key.Escape)
                     {
                         inputMode = 0;
+                        startAfterSettings = false;
                         gameState = GameState.Menu;
                     }
                 }
@@ -393,7 +394,7 @@ namespace CheckersGame
                     else if (gameState == GameState.Paused) gameState = GameState.Playing;
                     else if (gameState == GameState.Difficulty || gameState == GameState.Settings ||
                              gameState == GameState.About || gameState == GameState.ExitConfirm ||
-                             gameState == GameState.Stats)
+                             gameState == GameState.Stats || gameState == GameState.ModeSelect)
                         gameState = GameState.Menu;
                 }
             };
@@ -401,10 +402,10 @@ namespace CheckersGame
             while (window.IsOpen)
             {
                 window.DispatchEvents();
-
                 switch (gameState)
                 {
                     case GameState.Menu: DrawMenu(window, font); break;
+                    case GameState.ModeSelect: DrawModeSelectScreen(window, font); break;
                     case GameState.Difficulty: DrawDifficultyScreen(window, font); break;
                     case GameState.Settings: DrawSettingsScreen(window, font); break;
                     case GameState.About: DrawAboutScreen(window, font); break;
@@ -420,6 +421,16 @@ namespace CheckersGame
             }
         }
 
+        private static void StartGame(Board board, ref int currentTurn, ref int selectedX, ref int selectedY,
+                                      ref List<Move> validMoves, ref int gameOver, ref Stopwatch timer)
+        {
+            movesMade = 0; piecesCaptured = 0;
+            board.SetupBoard(); currentTurn = 1;
+            selectedX = selectedY = -1; validMoves.Clear();
+            gameOver = -1; botThinking = false; isAnimating = false;
+            timer.Restart();
+        }
+
         private static void LoadTheme()
         {
             try
@@ -427,8 +438,7 @@ namespace CheckersGame
                 if (File.Exists("theme.txt"))
                 {
                     string themeStr = File.ReadAllText("theme.txt").Trim();
-                    if (themeStr == "Dark") currentTheme = Theme.Dark;
-                    else currentTheme = Theme.Light;
+                    currentTheme = themeStr == "Dark" ? Theme.Dark : Theme.Light;
                 }
             }
             catch { currentTheme = Theme.Light; }
@@ -437,8 +447,7 @@ namespace CheckersGame
 
         private static void SaveTheme()
         {
-            try { File.WriteAllText("theme.txt", currentTheme.ToString()); }
-            catch { }
+            try { File.WriteAllText("theme.txt", currentTheme.ToString()); } catch { }
         }
 
         private static void ApplyTheme()
@@ -467,7 +476,8 @@ namespace CheckersGame
                 return;
             }
 
-            if (currentTurn == BOT_PLAYER && gameOver == -1)
+            // Бот ходит ТОЛЬКО в одиночном режиме
+            if (!isTwoPlayer && currentTurn == BOT_PLAYER && gameOver == -1)
             {
                 if (!botThinking)
                 {
@@ -507,20 +517,15 @@ namespace CheckersGame
             }
         }
 
-        // --- AES-256-CBC шифрование ---
+        // --- AES-256-CBC ---
         private static byte[] EncryptAes(byte[] data)
         {
             using (Aes aes = Aes.Create())
             {
-                aes.Key = AES_KEY;
-                aes.IV = AES_IV;
-                aes.Mode = CipherMode.CBC;
-                aes.Padding = PaddingMode.PKCS7;
-
-                using (var encryptor = aes.CreateEncryptor())
-                {
-                    return encryptor.TransformFinalBlock(data, 0, data.Length);
-                }
+                aes.Key = AES_KEY; aes.IV = AES_IV;
+                aes.Mode = CipherMode.CBC; aes.Padding = PaddingMode.PKCS7;
+                using (var enc = aes.CreateEncryptor())
+                    return enc.TransformFinalBlock(data, 0, data.Length);
             }
         }
 
@@ -528,15 +533,10 @@ namespace CheckersGame
         {
             using (Aes aes = Aes.Create())
             {
-                aes.Key = AES_KEY;
-                aes.IV = AES_IV;
-                aes.Mode = CipherMode.CBC;
-                aes.Padding = PaddingMode.PKCS7;
-
-                using (var decryptor = aes.CreateDecryptor())
-                {
-                    return decryptor.TransformFinalBlock(data, 0, data.Length);
-                }
+                aes.Key = AES_KEY; aes.IV = AES_IV;
+                aes.Mode = CipherMode.CBC; aes.Padding = PaddingMode.PKCS7;
+                using (var dec = aes.CreateDecryptor())
+                    return dec.TransformFinalBlock(data, 0, data.Length);
             }
         }
 
@@ -545,21 +545,14 @@ namespace CheckersGame
             try
             {
                 string filePath = "scores.dat";
-
-                // Читаем старые записи (расшифровываем весь файл как один блок)
                 string allText = "";
                 if (File.Exists(filePath))
                 {
                     byte[] oldData = File.ReadAllBytes(filePath);
-                    if (oldData.Length > 0)
-                        allText = Encoding.UTF8.GetString(DecryptAes(oldData));
+                    if (oldData.Length > 0) allText = Encoding.UTF8.GetString(DecryptAes(oldData));
                 }
-
-                // Добавляем новую строку
                 string newLine = $"{playerName}|{gameOver}|{movesMade}|{piecesCaptured}|{DateTime.Now:yyyy-MM-dd HH:mm}\n";
                 allText += newLine;
-
-                // Шифруем весь текст обратно и записываем
                 byte[] encrypted = EncryptAes(Encoding.UTF8.GetBytes(allText));
                 File.WriteAllBytes(filePath, encrypted);
             }
@@ -616,12 +609,23 @@ namespace CheckersGame
             title.FillColor = new Color(255, 200, 50);
             window.Draw(title);
 
-            var subtitle = new Text("Одиночная игра", font, 24);
-            subtitle.Position = new Vector2f(330, 170);
+            var subtitle = new Text("Одиночная игра и кооператив", font, 24);
+            subtitle.Position = new Vector2f(300, 170);
             subtitle.FillColor = new Color(180, 180, 180);
             window.Draw(subtitle);
 
             foreach (var button in menuButtons) button.Draw(window);
+            window.Display();
+        }
+
+        private static void DrawModeSelectScreen(RenderWindow window, Font font)
+        {
+            window.Clear(new Color(30, 30, 30));
+            var title = new Text("Выбор режима", font, 48);
+            title.Position = new Vector2f(300, 150);
+            title.FillColor = new Color(255, 200, 50);
+            window.Draw(title);
+            foreach (var button in modeButtons) button.Draw(window);
             window.Display();
         }
 
@@ -646,51 +650,71 @@ namespace CheckersGame
         {
             window.Clear(new Color(30, 30, 30));
             var title = new Text("Настройки", font, 48);
-            title.Position = new Vector2f(330, 150);
+            title.Position = new Vector2f(330, 80);
             title.FillColor = new Color(255, 200, 50);
             window.Draw(title);
 
-            var nameLabel = new Text("Имя игрока:", font, 28);
-            nameLabel.Position = new Vector2f(250, 250);
+            var nameLabel = new Text("Имя игрока 1:", font, 28);
+            nameLabel.Position = new Vector2f(250, 160);
             nameLabel.FillColor = Color.White;
             window.Draw(nameLabel);
 
-            var nameInput = new RectangleShape(new Vector2f(400, 50));
-            nameInput.Position = new Vector2f(250, 290);
-            nameInput.FillColor = new Color(50, 50, 50);
-            nameInput.OutlineColor = inputMode == 1 ? Color.Yellow : new Color(100, 100, 100);
-            nameInput.OutlineThickness = 2;
-            window.Draw(nameInput);
+            var nameInput1 = new RectangleShape(new Vector2f(400, 50));
+            nameInput1.Position = new Vector2f(250, 200);
+            nameInput1.FillColor = new Color(50, 50, 50);
+            nameInput1.OutlineColor = inputMode == 1 ? Color.Yellow : new Color(100, 100, 100);
+            nameInput1.OutlineThickness = 2;
+            window.Draw(nameInput1);
 
-            var nameText = new Text(inputMode == 1 ? currentInput : playerName, font, 24);
-            nameText.Position = new Vector2f(260, 300);
-            nameText.FillColor = Color.White;
-            window.Draw(nameText);
+            var nameText1 = new Text(inputMode == 1 ? currentInput : playerName, font, 24);
+            nameText1.Position = new Vector2f(260, 210);
+            nameText1.FillColor = Color.White;
+            window.Draw(nameText1);
+
+            if (isTwoPlayer)
+            {
+                var nameLabel2 = new Text("Имя игрока 2:", font, 28);
+                nameLabel2.Position = new Vector2f(250, 280);
+                nameLabel2.FillColor = Color.White;
+                window.Draw(nameLabel2);
+
+                var nameInput2 = new RectangleShape(new Vector2f(400, 50));
+                nameInput2.Position = new Vector2f(250, 320);
+                nameInput2.FillColor = new Color(50, 50, 50);
+                nameInput2.OutlineColor = inputMode == 2 ? Color.Yellow : new Color(100, 100, 100);
+                nameInput2.OutlineThickness = 2;
+                window.Draw(nameInput2);
+
+                var nameText2 = new Text(inputMode == 2 ? currentInput : player2Name, font, 24);
+                nameText2.Position = new Vector2f(260, 330);
+                nameText2.FillColor = Color.White;
+                window.Draw(nameText2);
+            }
 
             var themeLabel = new Text($"Оформление: {(currentTheme == Theme.Light ? "Светлое" : "Тёмное")}", font, 28);
-            themeLabel.Position = new Vector2f(250, 380);
+            themeLabel.Position = new Vector2f(250, 400);
             themeLabel.FillColor = Color.White;
             window.Draw(themeLabel);
 
             var themeBtn = new RectangleShape(new Vector2f(300, 60));
-            themeBtn.Position = new Vector2f(300, 400);
+            themeBtn.Position = new Vector2f(300, 440);
             themeBtn.FillColor = new Color(60, 60, 60);
             themeBtn.OutlineColor = new Color(200, 200, 200);
             themeBtn.OutlineThickness = 2;
             window.Draw(themeBtn);
             var themeBtnText = new Text("Сменить тему", font, 24);
-            themeBtnText.Position = new Vector2f(330, 415);
+            themeBtnText.Position = new Vector2f(330, 455);
             themeBtnText.FillColor = Color.White;
             window.Draw(themeBtnText);
 
             var saveBtn = new RectangleShape(new Vector2f(300, 60));
-            saveBtn.Position = new Vector2f(300, 500);
+            saveBtn.Position = new Vector2f(300, 520);
             saveBtn.FillColor = new Color(60, 60, 60);
             saveBtn.OutlineColor = new Color(200, 200, 200);
             saveBtn.OutlineThickness = 2;
             window.Draw(saveBtn);
             var saveText = new Text("Сохранить", font, 28);
-            saveText.Position = new Vector2f(350, 515);
+            saveText.Position = new Vector2f(350, 535);
             saveText.FillColor = Color.White;
             window.Draw(saveText);
 
@@ -914,9 +938,7 @@ namespace CheckersGame
                     window.Draw(piece);
 
                     if (Board.IsKing(v))
-                    {
                         DrawCrown(window, piece.Position.X + pieceRadius, piece.Position.Y + pieceRadius, CELL * 0.16f, new Color(255, 215, 0));
-                    }
                 }
 
             if (isAnimating)
@@ -939,7 +961,11 @@ namespace CheckersGame
                 window.Draw(piece);
             }
 
-            string turnInfo = currentTurn == 1 ? $"Ход: {playerName}" : "Ход: Бот";
+            string turnInfo;
+            if (isTwoPlayer)
+                turnInfo = currentTurn == 1 ? $"Ход: {playerName}" : $"Ход: {player2Name}";
+            else
+                turnInfo = currentTurn == 1 ? $"Ход: {playerName}" : "Ход: Бот";
             var nameText = new Text(turnInfo, font, 22);
             nameText.Position = new Vector2f(10, 10);
             nameText.FillColor = currentTurn == 1 ? Color.White : new Color(255, 180, 180);
@@ -1021,10 +1047,23 @@ namespace CheckersGame
             overlay.FillColor = new Color(0, 0, 0, 200);
             window.Draw(overlay);
 
-            string resultText = gameOver == 1 ? "ПОБЕДА!" : "ПОРАЖЕНИЕ";
+            string resultText;
+            Color resultColor;
+            if (isTwoPlayer)
+            {
+                string winner = gameOver == 1 ? playerName : player2Name;
+                resultText = $"{winner} победил!";
+                resultColor = new Color(255, 200, 50);
+            }
+            else
+            {
+                resultText = gameOver == 1 ? "ПОБЕДА!" : "ПОРАЖЕНИЕ";
+                resultColor = gameOver == 1 ? new Color(100, 255, 100) : new Color(255, 100, 100);
+            }
+
             var goText = new Text(resultText, font, 64);
-            goText.Position = new Vector2f(300, 250);
-            goText.FillColor = gameOver == 1 ? new Color(100, 255, 100) : new Color(255, 100, 100);
+            goText.Position = new Vector2f(260, 250);
+            goText.FillColor = resultColor;
             window.Draw(goText);
 
             var statsText = new Text($"Ходов: {movesMade}  |  Взятий: {piecesCaptured}", font, 32);
