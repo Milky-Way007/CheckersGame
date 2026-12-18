@@ -14,6 +14,7 @@ namespace CheckersGame
     public enum GameState
     {
         Menu,
+        ModeSelect,   // ← новое: выбор 1 или 2 игроков
         Difficulty,
         Settings,
         About,
@@ -79,10 +80,13 @@ namespace CheckersGame
 
         static List<MenuButton> menuButtons = new List<MenuButton>();
         static List<MenuButton> difficultyButtons = new List<MenuButton>();
+        static List<MenuButton> modeButtons = new List<MenuButton>();  // ← новое
 
         static string playerName = "Игрок";
+        static string player2Name = "Игрок 2";  // ← новое
         static string currentInput = "";
-        static int inputMode = 0;
+        static int inputMode = 0; // 0 - нет ввода, 1 - ввод имени первого, 2 - ввод имени второго
+        static bool isTwoPlayer = false;  // ← новое: true если режим 2 игрока
 
         static bool botThinking = false;
         static Stopwatch botDelay = new Stopwatch();
@@ -143,9 +147,15 @@ namespace CheckersGame
             difficultyButtons.Add(new MenuButton(300, 460, 300, 60, "Продвинутый", "diff_hard", font));
             difficultyButtons.Add(new MenuButton(300, 540, 300, 60, "Назад", "diff_back", font));
 
+            // ← новое: кнопки выбора режима
+            modeButtons.Clear();
+            modeButtons.Add(new MenuButton(300, 300, 300, 60, "1 игрок (против бота)", "mode_1player", font));
+            modeButtons.Add(new MenuButton(300, 380, 300, 60, "2 игрока (кооператив)", "mode_2player", font));
+            modeButtons.Add(new MenuButton(300, 460, 300, 60, "Назад", "mode_back", font));
+
             window.TextEntered += (s, e) =>
             {
-                if (gameState == GameState.Settings && inputMode == 1)
+                if (gameState == GameState.Settings && inputMode > 0)
                 {
                     char c = e.Unicode[0];
                     if (char.IsLetterOrDigit(c) || c == ' ' || c == '_' || c == '-')
@@ -170,17 +180,7 @@ namespace CheckersGame
                         {
                             if (button.Action == "start")
                             {
-                                movesMade = 0;
-                                piecesCaptured = 0;
-                                board.SetupBoard();
-                                currentTurn = 1;
-                                selectedX = selectedY = -1;
-                                validMoves.Clear();
-                                gameOver = -1;
-                                botThinking = false;
-                                isAnimating = false;
-                                timer.Restart();
-                                gameState = GameState.Playing;
+                                gameState = GameState.ModeSelect;  // ← изменено
                             }
                             else if (button.Action == "difficulty")
                             {
@@ -208,6 +208,43 @@ namespace CheckersGame
                         }
                     }
                 }
+                // ← новое: обработка экрана ModeSelect
+                else if (gameState == GameState.ModeSelect)
+                {
+                    foreach (var button in modeButtons)
+                    {
+                        if (button.IsHovered(mousePos))
+                        {
+                            if (button.Action == "mode_1player")
+                            {
+                                isTwoPlayer = false;
+                                movesMade = 0;
+                                piecesCaptured = 0;
+                                board.SetupBoard();
+                                currentTurn = 1;
+                                selectedX = selectedY = -1;
+                                validMoves.Clear();
+                                gameOver = -1;
+                                botThinking = false;
+                                isAnimating = false;
+                                timer.Restart();
+                                gameState = GameState.Playing;
+                            }
+                            else if (button.Action == "mode_2player")
+                            {
+                                isTwoPlayer = true;
+                                inputMode = 2; // запрос имени второго игрока
+                                currentInput = player2Name;
+                                gameState = GameState.Settings;
+                            }
+                            else if (button.Action == "mode_back")
+                            {
+                                gameState = GameState.Menu;
+                            }
+                            break;
+                        }
+                    }
+                }
                 else if (gameState == GameState.Difficulty)
                 {
                     foreach (var button in difficultyButtons)
@@ -224,19 +261,35 @@ namespace CheckersGame
                 }
                 else if (gameState == GameState.Settings)
                 {
-                    if (mousePos.X >= 250 && mousePos.X <= 650 && mousePos.Y >= 290 && mousePos.Y <= 340)
+                    // Поле ввода имени первого игрока (x: 250-650, y: 220-270)
+                    if (mousePos.X >= 250 && mousePos.X <= 650 && mousePos.Y >= 220 && mousePos.Y <= 270)
                     {
                         inputMode = 1;
                         currentInput = playerName;
                     }
-                    else if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 400 && mousePos.Y <= 460)
+                    // Поле второго имени (x: 250-650, y: 340-390) - только для 2 игроков
+                    else if (isTwoPlayer && mousePos.X >= 250 && mousePos.X <= 650 && mousePos.Y >= 340 && mousePos.Y <= 390)
+                    {
+                        inputMode = 2;
+                        currentInput = player2Name;
+                    }
+                    // Кнопка смены темы (x: 300-600, y: 450-510)
+                    else if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 450 && mousePos.Y <= 510)
                     {
                         currentTheme = (currentTheme == Theme.Light) ? Theme.Dark : Theme.Light;
                         ApplyTheme();
                     }
-                    else if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 500 && mousePos.Y <= 560)
+                    // Кнопка Сохранить (x: 300-600, y: 540-600)
+                    else if (mousePos.X >= 300 && mousePos.X <= 600 && mousePos.Y >= 540 && mousePos.Y <= 600)
                     {
-                        playerName = currentInput.Length > 0 ? currentInput : "Игрок";
+                        if (inputMode == 1)
+                            playerName = currentInput.Length > 0 ? currentInput : "Игрок 1";
+                        else if (inputMode == 2)
+                            player2Name = currentInput.Length > 0 ? currentInput : "Игрок 2";
+                        else
+                        {
+                            playerName = currentInput.Length > 0 ? currentInput : "Игрок";
+                        }
                         SaveTheme();
                         inputMode = 0;
                         gameState = GameState.Menu;
@@ -377,7 +430,7 @@ namespace CheckersGame
 
             window.KeyPressed += (s, e) =>
             {
-                if (gameState == GameState.Settings && inputMode == 1)
+                if (gameState == GameState.Settings && inputMode > 0)
                 {
                     if (e.Code == Keyboard.Key.BackSpace && currentInput.Length > 0)
                         currentInput = currentInput.Substring(0, currentInput.Length - 1);
@@ -393,7 +446,7 @@ namespace CheckersGame
                     else if (gameState == GameState.Paused) gameState = GameState.Playing;
                     else if (gameState == GameState.Difficulty || gameState == GameState.Settings ||
                              gameState == GameState.About || gameState == GameState.ExitConfirm ||
-                             gameState == GameState.Stats)
+                             gameState == GameState.Stats || gameState == GameState.ModeSelect)  // ← добавлено ModeSelect
                         gameState = GameState.Menu;
                 }
             };
@@ -405,6 +458,7 @@ namespace CheckersGame
                 switch (gameState)
                 {
                     case GameState.Menu: DrawMenu(window, font); break;
+                    case GameState.ModeSelect: DrawModeSelectScreen(window, font); break;  // ← новое
                     case GameState.Difficulty: DrawDifficultyScreen(window, font); break;
                     case GameState.Settings: DrawSettingsScreen(window, font); break;
                     case GameState.About: DrawAboutScreen(window, font); break;
@@ -418,6 +472,18 @@ namespace CheckersGame
                     case GameState.GameOver: DrawGameOver(window, font, gameOver); break;
                 }
             }
+        }
+
+        // ← новое: отрисовка экрана ModeSelect
+        private static void DrawModeSelectScreen(RenderWindow window, Font font)
+        {
+            window.Clear(new Color(30, 30, 30));
+            var title = new Text("Выбор режима", font, 48);
+            title.Position = new Vector2f(300, 150);
+            title.FillColor = new Color(255, 200, 50);
+            window.Draw(title);
+            foreach (var button in modeButtons) button.Draw(window);
+            window.Display();
         }
 
         private static void LoadTheme()
@@ -642,60 +708,87 @@ namespace CheckersGame
             window.Display();
         }
 
+        // ← изменено: отрисовка экрана Settings с поддержкой двух имён
         private static void DrawSettingsScreen(RenderWindow window, Font font)
         {
             window.Clear(new Color(30, 30, 30));
             var title = new Text("Настройки", font, 48);
-            title.Position = new Vector2f(330, 150);
+            title.Position = new Vector2f(330, 100);
             title.FillColor = new Color(255, 200, 50);
             window.Draw(title);
 
-            var nameLabel = new Text("Имя игрока:", font, 28);
-            nameLabel.Position = new Vector2f(250, 250);
+            // Имя первого игрока
+            var nameLabel = new Text("Имя игрока 1:", font, 28);
+            nameLabel.Position = new Vector2f(250, 180);
             nameLabel.FillColor = Color.White;
             window.Draw(nameLabel);
 
-            var nameInput = new RectangleShape(new Vector2f(400, 50));
-            nameInput.Position = new Vector2f(250, 290);
-            nameInput.FillColor = new Color(50, 50, 50);
-            nameInput.OutlineColor = inputMode == 1 ? Color.Yellow : new Color(100, 100, 100);
-            nameInput.OutlineThickness = 2;
-            window.Draw(nameInput);
+            var nameInput1 = new RectangleShape(new Vector2f(400, 50));
+            nameInput1.Position = new Vector2f(250, 220);
+            nameInput1.FillColor = new Color(50, 50, 50);
+            nameInput1.OutlineColor = inputMode == 1 ? Color.Yellow : new Color(100, 100, 100);
+            nameInput1.OutlineThickness = 2;
+            window.Draw(nameInput1);
 
-            var nameText = new Text(inputMode == 1 ? currentInput : playerName, font, 24);
-            nameText.Position = new Vector2f(260, 300);
-            nameText.FillColor = Color.White;
-            window.Draw(nameText);
+            var nameText1 = new Text(inputMode == 1 ? currentInput : playerName, font, 24);
+            nameText1.Position = new Vector2f(260, 230);
+            nameText1.FillColor = Color.White;
+            window.Draw(nameText1);
 
+            // Имя второго игрока (только для режима 2 игрока)
+            if (isTwoPlayer)
+            {
+                var nameLabel2 = new Text("Имя игрока 2:", font, 28);
+                nameLabel2.Position = new Vector2f(250, 300);
+                nameLabel2.FillColor = Color.White;
+                window.Draw(nameLabel2);
+
+                var nameInput2 = new RectangleShape(new Vector2f(400, 50));
+                nameInput2.Position = new Vector2f(250, 340);
+                nameInput2.FillColor = new Color(50, 50, 50);
+                nameInput2.OutlineColor = inputMode == 2 ? Color.Yellow : new Color(100, 100, 100);
+                nameInput2.OutlineThickness = 2;
+                window.Draw(nameInput2);
+
+                var nameText2 = new Text(inputMode == 2 ? currentInput : player2Name, font, 24);
+                nameText2.Position = new Vector2f(260, 350);
+                nameText2.FillColor = Color.White;
+                window.Draw(nameText2);
+            }
+
+            // Тема
+            float themeY = isTwoPlayer ? 420 : 300;
             var themeLabel = new Text($"Оформление: {(currentTheme == Theme.Light ? "Светлое" : "Тёмное")}", font, 28);
-            themeLabel.Position = new Vector2f(250, 380);
+            themeLabel.Position = new Vector2f(250, themeY);
             themeLabel.FillColor = Color.White;
             window.Draw(themeLabel);
 
             var themeBtn = new RectangleShape(new Vector2f(300, 60));
-            themeBtn.Position = new Vector2f(300, 400);
+            themeBtn.Position = new Vector2f(300, themeY + 20);
             themeBtn.FillColor = new Color(60, 60, 60);
             themeBtn.OutlineColor = new Color(200, 200, 200);
             themeBtn.OutlineThickness = 2;
             window.Draw(themeBtn);
             var themeBtnText = new Text("Сменить тему", font, 24);
-            themeBtnText.Position = new Vector2f(330, 415);
+            themeBtnText.Position = new Vector2f(330, themeY + 35);
             themeBtnText.FillColor = Color.White;
             window.Draw(themeBtnText);
 
+            // Кнопка Сохранить
+            float saveY = themeY + 100;
             var saveBtn = new RectangleShape(new Vector2f(300, 60));
-            saveBtn.Position = new Vector2f(300, 500);
+            saveBtn.Position = new Vector2f(300, saveY);
             saveBtn.FillColor = new Color(60, 60, 60);
             saveBtn.OutlineColor = new Color(200, 200, 200);
             saveBtn.OutlineThickness = 2;
             window.Draw(saveBtn);
             var saveText = new Text("Сохранить", font, 28);
-            saveText.Position = new Vector2f(350, 515);
+            saveText.Position = new Vector2f(350, saveY + 15);
             saveText.FillColor = Color.White;
             window.Draw(saveText);
 
             var hint = new Text("Кликни на поле - введи имя, Esc - отмена", font, 20);
-            hint.Position = new Vector2f(250, 600);
+            hint.Position = new Vector2f(250, saveY + 80);
             hint.FillColor = new Color(180, 180, 180);
             window.Draw(hint);
 
