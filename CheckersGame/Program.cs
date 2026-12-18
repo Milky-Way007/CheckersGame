@@ -73,8 +73,8 @@ namespace CheckersGame
         const int BOT_PLAYER = 2;
         const float ANIM_DURATION = 400;
 
-        // Ключ для AES-шифрования (32 байта = 256 бит)
-        static readonly byte[] AES_KEY = Encoding.UTF8.GetBytes("CheckersGame2026KeyForScores!!");
+        // Ключ AES-256: ровно 32 байта. IV: ровно 16 байт.
+        static readonly byte[] AES_KEY = Encoding.UTF8.GetBytes("CheckersGameAES256KeyForScores!!");
         static readonly byte[] AES_IV = Encoding.UTF8.GetBytes("CheckersIV2026!!");
 
         static List<MenuButton> menuButtons = new List<MenuButton>();
@@ -94,7 +94,6 @@ namespace CheckersGame
         static int animPieceValue = 0;
         static Stopwatch animTimer = new Stopwatch();
 
-        static Rating rating = new Rating();
         static BotDifficulty botDifficulty = BotDifficulty.Medium;
         static Theme currentTheme = Theme.Light;
 
@@ -120,7 +119,6 @@ namespace CheckersGame
             window.SetView(new View(new FloatRect(0, 0, 900, 900)));
 
             Font font = new Font("assets/Roboto-Regular.ttf");
-            rating.Load();
             LoadTheme();
 
             int currentTurn = 1;
@@ -509,7 +507,7 @@ namespace CheckersGame
             }
         }
 
-        // AES-256 шифрование (вместо DPAPI — не требует дополнительных пакетов)
+        // --- AES-256-CBC шифрование ---
         private static byte[] EncryptAes(byte[] data)
         {
             using (Aes aes = Aes.Create())
@@ -546,23 +544,24 @@ namespace CheckersGame
         {
             try
             {
-                string resultText = $"{playerName}|{gameOver}|{movesMade}|{piecesCaptured}|{DateTime.Now:yyyy-MM-dd HH:mm}\n";
-                byte[] data = Encoding.UTF8.GetBytes(resultText);
-                byte[] encrypted = EncryptAes(data);
-
                 string filePath = "scores.dat";
+
+                // Читаем старые записи (расшифровываем весь файл как один блок)
+                string allText = "";
                 if (File.Exists(filePath))
                 {
-                    byte[] existing = File.ReadAllBytes(filePath);
-                    byte[] combined = new byte[existing.Length + encrypted.Length];
-                    System.Buffer.BlockCopy(existing, 0, combined, 0, existing.Length);
-                    System.Buffer.BlockCopy(encrypted, 0, combined, existing.Length, encrypted.Length);
-                    File.WriteAllBytes(filePath, combined);
+                    byte[] oldData = File.ReadAllBytes(filePath);
+                    if (oldData.Length > 0)
+                        allText = Encoding.UTF8.GetString(DecryptAes(oldData));
                 }
-                else
-                {
-                    File.WriteAllBytes(filePath, encrypted);
-                }
+
+                // Добавляем новую строку
+                string newLine = $"{playerName}|{gameOver}|{movesMade}|{piecesCaptured}|{DateTime.Now:yyyy-MM-dd HH:mm}\n";
+                allText += newLine;
+
+                // Шифруем весь текст обратно и записываем
+                byte[] encrypted = EncryptAes(Encoding.UTF8.GetBytes(allText));
+                File.WriteAllBytes(filePath, encrypted);
             }
             catch { }
         }
@@ -583,24 +582,24 @@ namespace CheckersGame
                 if (File.Exists("scores.dat"))
                 {
                     byte[] data = File.ReadAllBytes("scores.dat");
-                    // AES-CBC шифрует блоками по 16 байт. Каждый блок записи = 16 байт IV + данные, выровненные по 16.
-                    // Для простоты: в учебном проекте сохраняем и читаем весь файл целиком.
-                    // Чтобы разделить записи, используем маркер конца строки внутри расшифрованного текста.
-                    byte[] decrypted = DecryptAes(data);
-                    string text = Encoding.UTF8.GetString(decrypted);
-                    foreach (var line in text.Split('\n'))
+                    if (data.Length > 0)
                     {
-                        if (string.IsNullOrWhiteSpace(line)) continue;
-                        var parts = line.Split('|');
-                        if (parts.Length >= 4)
+                        byte[] decrypted = DecryptAes(data);
+                        string text = Encoding.UTF8.GetString(decrypted);
+                        foreach (var line in text.Split('\n'))
                         {
-                            records.Add(new GameRecord
+                            if (string.IsNullOrWhiteSpace(line)) continue;
+                            var parts = line.Split('|');
+                            if (parts.Length >= 4)
                             {
-                                Name = parts[0],
-                                Result = int.Parse(parts[1]),
-                                Moves = int.Parse(parts[2]),
-                                Captures = int.Parse(parts[3])
-                            });
+                                records.Add(new GameRecord
+                                {
+                                    Name = parts[0],
+                                    Result = int.Parse(parts[1]),
+                                    Moves = int.Parse(parts[2]),
+                                    Captures = int.Parse(parts[3])
+                                });
+                            }
                         }
                     }
                 }
